@@ -331,11 +331,59 @@ function alpaistr_get_issue_comment_counts( $post_ids ) {
 }
 
 /**
- * Get board data with all issues organized by status.
+ * Get board data with all issues organized by status and optional card metadata.
  *
  * @return array Board data with statuses and issues.
  */
 function alpaistr_get_board_data() {
+	$board_data = alpaistr_get_cached_board_data();
+
+	if ( empty( $board_data ) || ! has_filter( 'alpaistr_board_card_meta' ) ) {
+		return $board_data;
+	}
+
+	$issue_ids = [];
+	foreach ( $board_data as $column ) {
+		foreach ( $column['issues'] as $issue ) {
+			$issue_ids[] = (int) $issue['id'];
+		}
+	}
+
+	if ( empty( $issue_ids ) ) {
+		return $board_data;
+	}
+
+	/**
+	 * Filter extra metadata displayed on issue cards for the current request.
+	 *
+	 * @param array $card_meta Extra metadata arrays keyed by issue post ID.
+	 * @param int[] $issue_ids Issue post IDs in the board response.
+	 */
+	$card_meta = apply_filters( 'alpaistr_board_card_meta', [], $issue_ids );
+
+	if ( ! is_array( $card_meta ) || empty( $card_meta ) ) {
+		return $board_data;
+	}
+
+	foreach ( $board_data as $column_index => $column ) {
+		foreach ( $column['issues'] as $issue_index => $issue ) {
+			$extra_meta = $card_meta[ $issue['id'] ] ?? null;
+
+			if ( is_array( $extra_meta ) ) {
+				$board_data[ $column_index ]['issues'][ $issue_index ]['meta'] = $issue['meta'] + $extra_meta;
+			}
+		}
+	}
+
+	return $board_data;
+}
+
+/**
+ * Get the shared board payload before applying request-specific card metadata.
+ *
+ * @return array Board data with statuses and issues.
+ */
+function alpaistr_get_cached_board_data() {
 	// Get statuses we want to display.
 	$statuses         = alpaistr_get_statuses();
 	$desired_statuses = apply_filters( 'alpaca_board_statuses', $statuses );
