@@ -2426,6 +2426,10 @@ msgstr ""
 msgid "Pending comment attachment"
 msgstr ""
 
+#: src/components/CommentForm.jsx:491
+msgid "Drop images here to attach them only to this comment."
+msgstr ""
+
 #: src/components/Comment.jsx:399
 msgid "Edit comment…"
 msgstr ""
@@ -2879,6 +2883,10 @@ msgstr ""
 msgid "Issue created, but labels could not be saved."
 msgstr ""
 
+#: src/components/Issue.jsx:1410
+msgid "The issue was created, but additional details could not be saved. Retry to finish."
+msgstr ""
+
 #: src/components/Issue.jsx:1418
 msgid "Failed to create issue comment."
 msgstr ""
@@ -2973,8 +2981,12 @@ msgstr ""
 msgid "Add a comment to the issue…"
 msgstr ""
 
-#: src/components/Issue.jsx:2449
+#: src/components/Issue.jsx:2229
 msgid "Retry Comment"
+msgstr ""
+
+#: src/components/Issue.jsx:2227
+msgid "Retry Save"
 msgstr ""
 
 #: src/components/Issue.jsx:2466

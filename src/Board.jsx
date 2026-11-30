@@ -1407,6 +1407,7 @@ export function AlpacaBoard() {
         commentCount: Number(createdIssue.commentCount) || 0,
         commentCountByAgent: createdIssue.commentCountByAgent || null,
         meta: {
+          ...(createdIssue.meta || {}),
           lastActivity: createdIssue.lastActivity || new Date().toISOString(),
           deadline: createdIssue.deadline ? [createdIssue.deadline] : undefined,
           // eslint-disable-next-line camelcase
