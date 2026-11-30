@@ -233,6 +233,8 @@ addFilter(
 | `$media`     | `ReactNode\|null` | Current card media markup.                                     |
 | `$itemProps` | `Object`          | Card fields including slug, ID, content, metadata, and counts. |
 
+Provide custom metadata for existing cards through [`alpaistr_board_card_meta`](core-and-admin.md#alpaistr_board_card_meta). For a new card, an [after-create callback](#alpacaissuebelowmeta) can add the same field to `issue.meta` once its save succeeds. Alpaca does not provide `heroImage` by default.
+
 **Example**
 
 ```jsx
@@ -367,6 +369,8 @@ addFilter('alpaca.item.datapoints', 'my-plugin/item-marker', (content, item) =>
 `registerAfterCreate` accepts a callback that receives `{ id, issue, statusId }` and returns an unregister function. Alpaca captures the callbacks when submission starts, then awaits them in registration order after creating the issue. If a callback rejects, **Retry Save** resumes at that callback without creating another issue or repeating callbacks that succeeded. If only the comment fails, **Retry Comment** does not rerun the callbacks.
 
 Callbacks are captured for the lifetime of that submission. If a retry needs current form input, read it from a ref inside the callback. Make writes safe to retry if the callback can fail after it has partially saved.
+
+To display saved media immediately, set `issue.meta = { ...issue.meta, heroImage: imageUrl }` inside the callback after the image URL has been saved. That updates the new card, not the database. Use the PHP filter above to supply the persisted URL after reload.
 
 ## Comments, Search, And Reporting
 

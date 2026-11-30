@@ -22,7 +22,7 @@ Use the pages below when you need exact signatures, examples, source locations, 
 
 | Page                                           | Focus                                                                            | Entries |
 | ---------------------------------------------- | -------------------------------------------------------------------------------- | ------: |
-| [core-and-admin.md](core-and-admin.md)         | Initialization, permissions, board behavior, admin UI, localization, migrations  |       7 |
+| [core-and-admin.md](core-and-admin.md)         | Initialization, permissions, board behavior, admin UI, localization, migrations  |       8 |
 | [notifications.md](notifications.md)           | Notification channels, recipients, routing, message delivery, mail sender hooks  |      14 |
 | [daily-digest.md](daily-digest.md)             | Daily digest payload building, rendering, and channel dispatch                   |       9 |
 | [rest-api.md](rest-api.md)                     | REST response hooks, dynamic REST hooks, and REST root customization             |       5 |

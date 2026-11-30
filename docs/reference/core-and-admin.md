@@ -64,8 +64,8 @@ add_filter(
 
 **Parameters**
 
-| Parameter   | Type    | Description                                                  |
-| ----------- | ------- | ------------------------------------------------------------ |
+| Parameter   | Type    | Description                                                    |
+| ----------- | ------- | -------------------------------------------------------------- |
 | `$statuses` | `array` | The status term objects returned by `alpaistr_get_statuses()`. |
 
 **Example**
@@ -83,6 +83,46 @@ add_filter(
 			)
 		);
 	}
+);
+```
+
+### `alpaistr_board_card_meta`
+
+**Type:** Filter.
+
+**Purpose:** Adds extension metadata to issue cards when the board is loaded. The filter runs after the shared board cache is read, so its output is not stored in that cache. Core metadata keys take precedence.
+
+**Parameters**
+
+| Parameter    | Type    | Description                                   |
+| ------------ | ------- | --------------------------------------------- |
+| `$card_meta` | `array` | Extra metadata arrays keyed by issue post ID. |
+| `$issue_ids` | `int[]` | Issue post IDs in the board response.         |
+
+Only return values that the current viewer may see. The metadata is sent to the browser and is available to the [card media filter](javascript-filters.md#alpacaitemcardmedia).
+
+**Example**
+
+This reads an image URL saved by an extension in its own issue post meta. Core does not set or publish this field by default.
+
+```php
+add_filter(
+	'alpaistr_board_card_meta',
+	static function ( $card_meta, $issue_ids ) {
+		update_meta_cache( 'post', $issue_ids );
+
+		foreach ( $issue_ids as $issue_id ) {
+			$image_url = esc_url_raw( get_post_meta( $issue_id, 'my_plugin_card_image', true ) );
+
+			if ( '' !== $image_url ) {
+				$card_meta[ $issue_id ]['heroImage'] = $image_url;
+			}
+		}
+
+		return $card_meta;
+	},
+	10,
+	2
 );
 ```
 
@@ -170,7 +210,7 @@ The hooks below are not defined by Alpaca, but Alpaca explicitly calls them and 
 
 **Parameters**
 
-| Parameter  | Type     | Description                         |
-| ---------- | -------- | ----------------------------------- |
-| `$locale`  | `string` | The locale Alpaca is about to load. |
+| Parameter                | Type     | Description                           |
+| ------------------------ | -------- | ------------------------------------- |
+| `$locale`                | `string` | The locale Alpaca is about to load.   |
 | `'alpaca-issue-tracker'` | `string` | The Alpaca Issue Tracker text domain. |

@@ -1553,6 +1553,7 @@ const AlpacaIssue = ({
           commentCountByAgent: issueCommentCountByAgent,
           assignees: assignees || [],
           labels: createdIssueLabels,
+          meta: response.issue.meta,
           deadline: createdIssueDeadline,
           isHighPriority: createdIssueIsHighPriority,
           statusId: response.statusId,
