@@ -364,7 +364,9 @@ addFilter('alpaca.item.datapoints', 'my-plugin/item-marker', (content, item) =>
 | `$content` | `ReactNode\|null` | Existing content. Alpaca passes `null` before custom filters run.        |
 | `$context` | `Object`          | Context with `issueId`, `meta`, `isCreating`, and `registerAfterCreate`. |
 
-`registerAfterCreate` accepts a callback that receives `{ id, issue, statusId }`. Alpaca awaits registered callbacks after creating the issue and before completing submission. If a callback rejects, the editor stays open and offers a retry without creating a duplicate issue.
+`registerAfterCreate` accepts a callback that receives `{ id, issue, statusId }` and returns an unregister function. Alpaca captures the callbacks when submission starts, then awaits them in registration order after creating the issue. If a callback rejects, **Retry Save** resumes at that callback without creating another issue or repeating callbacks that succeeded. If only the comment fails, **Retry Comment** does not rerun the callbacks.
+
+Callbacks are captured for the lifetime of that submission. If a retry needs current form input, read it from a ref inside the callback. Make writes safe to retry if the callback can fail after it has partially saved.
 
 ## Comments, Search, And Reporting
 

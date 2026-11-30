@@ -1256,6 +1256,11 @@ const AlpacaIssue = ({
         return false;
       }
 
+      // Keep the submission's callback queue stable across form re-renders.
+      const pendingCallbacks = [
+        ...(retryIssue?.pendingCallbacks ?? issueCreationCallbacksRef.current),
+      ];
+
       setLoading('title', true);
 
       try {
@@ -1381,6 +1386,7 @@ const AlpacaIssue = ({
           labels: createdIssueLabels,
           deadline: createdIssueDeadline,
           isHighPriority: createdIssueIsHighPriority,
+          pendingCallbacks,
         };
 
         try {
@@ -1390,8 +1396,9 @@ const AlpacaIssue = ({
             statusId: response.statusId,
           };
 
-          for (const callback of issueCreationCallbacksRef.current) {
-            await callback(createdIssue);
+          while (pendingCallbacks.length > 0) {
+            await pendingCallbacks[0](createdIssue);
+            pendingCallbacks.shift();
           }
         } catch (err) {
           setCreatedIssueRetry({
