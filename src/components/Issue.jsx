@@ -624,6 +624,7 @@ const AlpacaIssue = ({
   const [issueComment, setIssueComment] = useState('');
   const [createdIssueRetry, setCreatedIssueRetry] = useState(null);
   const issueCommentRef = useRef(null);
+  const pendingSubissueSavesRef = useRef(new Map());
   const issueCreationCallbacksRef = useRef(new Set());
   const snackbarTimersRef = useRef({});
   const snackbarCloseTimersRef = useRef({});
@@ -1659,6 +1660,17 @@ const AlpacaIssue = ({
         return null;
       }
 
+      if (pendingSubissueSavesRef.current.has(subissueId)) {
+        if (addNewDraftAfterSave) {
+          pendingSubissueSavesRef.current.set(subissueId, true);
+        }
+        return null;
+      }
+
+      pendingSubissueSavesRef.current.set(
+        subissueId,
+        addNewDraftAfterSave,
+      );
       setLoading(`subissue-${subissueId}`, true);
       try {
         const response = await createSubissue({
@@ -1667,6 +1679,8 @@ const AlpacaIssue = ({
           content: trimmedTitle,
         });
         const createdSubissue = normalizeSubissue(response?.subissue || {});
+        const shouldAddNewDraft =
+          pendingSubissueSavesRef.current.get(subissueId);
 
         setSubissues((prev) => {
           const updated = prev.map((item) =>
@@ -1679,7 +1693,7 @@ const AlpacaIssue = ({
               : item,
           );
 
-          if (addNewDraftAfterSave) {
+          if (shouldAddNewDraft) {
             updated.push(createDraftSubissue());
           }
 
@@ -1702,6 +1716,7 @@ const AlpacaIssue = ({
         );
         return null;
       } finally {
+        pendingSubissueSavesRef.current.delete(subissueId);
         setLoading(`subissue-${subissueId}`, false);
       }
     },
