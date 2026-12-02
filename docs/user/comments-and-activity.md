@@ -75,6 +75,12 @@ Activity entries are generated for important issue changes, including:
 
 If an issue is created with high priority already enabled, the timeline still records priority activity. This makes it clear that the issue was created as high priority instead of becoming high priority later.
 
+## Empty Issue Timeline With WPML
+
+If a Project Board card shows a comment count but its timeline is empty, check **WPML → Settings → Post Types Translation**. When **Issue (alpaca_issue)** is **Not translatable**, Alpaca loads that issue's timeline without filtering it to a single language. This does not change your site language or who can read comments.
+
+Reload the Project Board and reopen the issue. You do not need to recreate comments or upload attachments again.
+
 ## Deleted And Restored Items
 
 Deleted issues and checklist items can appear in Deleted Items depending on permissions and item state. Restoration creates audit activity so the timeline records that recovery action.
