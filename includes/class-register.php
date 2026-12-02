@@ -438,6 +438,7 @@ class Register {
 	 * Enqueue admin assets.
 	 *
 	 * @param string $hook_suffix Current admin page hook suffix.
+	 * @return void
 	 */
 	public function enqueue_admin_assets( $hook_suffix ) {
 		if ( $this->is_skipped_admin_bundle_screen( $hook_suffix ) ) {
@@ -460,6 +461,21 @@ class Register {
 			$extra = [];
 			if ( 'project-board_page_alpaca-settings' === $hook_suffix ) {
 				$extra['emptyTrashDays'] = defined( 'EMPTY_TRASH_DAYS' ) ? (int) EMPTY_TRASH_DAYS : null;
+			}
+
+			if ( 'toplevel_page_project-board' === $hook_suffix ) {
+				/**
+				 * Check whether WPML treats issues as translatable.
+				 *
+				 * @param bool|null $is_translatable Translation setting, or null when unavailable.
+				 * @param string    $post_type       The WordPress post type slug.
+				 */
+				// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- This filter is defined by WPML.
+				$is_issue_translatable = apply_filters( 'wpml_is_translated_post_type', null, 'alpaca_issue' );
+
+				if ( false === $is_issue_translatable ) {
+					$extra['issueTimelineLanguage'] = 'all';
+				}
 			}
 
 			$this->enqueue_shared_assets( array_values( array_unique( $script_dependencies ) ), true, true, $extra );
