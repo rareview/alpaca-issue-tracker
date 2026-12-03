@@ -2151,6 +2151,16 @@ const AlpacaIssue = ({
       try {
         await deleteIssue(subissue.id);
         setSubissues((prev) => prev.filter((item) => item.id !== subissueId));
+        setIssueDetails((prev) => {
+          if (!Array.isArray(prev?.subissues)) {
+            return prev;
+          }
+
+          return {
+            ...prev,
+            subissues: prev.subissues.filter((item) => item.id !== subissueId),
+          };
+        });
         wp.hooks.doAction('alpaca.subissueDeleted', issueDetails, subissue);
       } catch (err) {
         // eslint-disable-next-line no-console
@@ -2163,7 +2173,14 @@ const AlpacaIssue = ({
         setLoading(`subissue-delete-${subissueId}`, false);
       }
     },
-    [canDeleteIssues, issueDetails, setLoading, showNotification, subissues],
+    [
+      canDeleteIssues,
+      issueDetails,
+      setIssueDetails,
+      setLoading,
+      showNotification,
+      subissues,
+    ],
   );
 
   // Memoized stable props
