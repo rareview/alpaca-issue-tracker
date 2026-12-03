@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { stdin, stdout, stderr } = require('node:process');
@@ -18,6 +19,7 @@ const e2eRecipientSourcePath = path.join(
   'seed-e2e-recipient.php',
 );
 const pluginSlug = 'alpaca-issue-tracker';
+const githubRepository = 'https://github.com/rareview/alpaca-issue-tracker.git';
 let promptApi;
 
 /**
@@ -46,14 +48,15 @@ function getOptions(name) {
 /**
  * Prompt for one choice, or use its command-line value.
  *
- * @param {string}                                               name    Option name.
- * @param {string}                                               message Prompt text.
- * @param {Array<{value: string, label: string, hint?: string}>} choices Available choices.
+ * @param {string}                                               name           Option name.
+ * @param {string}                                               message        Prompt text.
+ * @param {Array<{value: string, label: string, hint?: string}>} choices        Available choices.
+ * @param {string}                                               [defaultValue] Default for non-interactive runs.
  * @return {Promise<string|symbol>} Selected value or cancellation marker.
  */
-async function choose(name, message, choices) {
+async function choose(name, message, choices, defaultValue) {
   const suppliedValue = getOption(name);
-  if (suppliedValue) {
+  if (suppliedValue !== undefined) {
     if (choices.some((choice) => choice.value === suppliedValue)) {
       return suppliedValue;
     }
@@ -65,6 +68,10 @@ async function choose(name, message, choices) {
     );
   }
 
+  if ((!stdin.isTTY || !stdout.isTTY || process.env.CI) && defaultValue) {
+    return defaultValue;
+  }
+
   if (!stdin.isTTY || !stdout.isTTY) {
     throw new Error(
       `Missing --${name} in non-interactive mode. Pass --${name}=<${choices
@@ -73,7 +80,11 @@ async function choose(name, message, choices) {
     );
   }
 
-  return promptApi.select({ message, options: choices });
+  return promptApi.select({
+    message,
+    options: choices,
+    initialValue: defaultValue,
+  });
 }
 
 /**
@@ -163,14 +174,76 @@ async function runStage(interactive, message, successMessage, action) {
  * Run an npm script and surface any failure.
  *
  * @param {string} scriptName npm script name.
+ * @param {string} [cwd]      Working directory.
  * @return {Promise<void>} Resolves when the script succeeds.
  */
-async function runNpmScript(scriptName) {
+async function runNpmScript(scriptName, cwd) {
   await runCommand('npm', ['run', scriptName], {
+    cwd,
     env: {
       ...process.env,
       COLUMNS: process.env.COLUMNS || '120',
       LINES: process.env.LINES || '40',
+    },
+  });
+}
+
+/**
+ * Select and validate a GitHub branch name.
+ *
+ * @param {boolean} interactive Whether to prompt for a branch.
+ * @return {Promise<string|symbol>} Branch name or cancellation marker.
+ */
+async function chooseGithubBranch(interactive) {
+  let branch = getOption('branch');
+  if (branch === undefined) {
+    branch = interactive
+      ? await promptApi.text({
+          message: 'Which GitHub branch?',
+          placeholder: 'main',
+          defaultValue: 'main',
+        })
+      : 'main';
+  }
+
+  if (promptApi.isCancel(branch)) {
+    return branch;
+  }
+
+  if (!branch || branch.trim() !== branch) {
+    throw new Error('Provide a valid GitHub branch name with --branch.');
+  }
+
+  return branch;
+}
+
+/**
+ * Fetch a GitHub branch into a host directory using a Playground resource.
+ *
+ * @param {string} branch       GitHub branch name.
+ * @param {string} checkoutPath Destination directory.
+ * @return {Promise<void>} Resolves when the branch is available locally.
+ */
+async function fetchGithubBranch(branch, checkoutPath) {
+  const { runCLI } = await import('@wp-playground/cli');
+  await runCLI({
+    command: 'run-blueprint',
+    php: '8.2',
+    wp: 'latest',
+    mount: [{ hostPath: checkoutPath, vfsPath: '/tmp/alpaca-github-source' }],
+    blueprint: {
+      steps: [
+        {
+          step: 'writeFiles',
+          writeToPath: '/tmp/alpaca-github-source',
+          filesTree: {
+            resource: 'git:directory',
+            url: githubRepository,
+            ref: branch,
+            refType: 'branch',
+          },
+        },
+      ],
     },
   });
 }
@@ -256,12 +329,34 @@ async function extractPluginArchive(zipPath, destinationPath) {
 }
 
 /**
+ * Read the plugin version from its main file header.
+ *
+ * @param {string} pluginPath Extracted plugin directory.
+ * @return {string} Plugin version.
+ */
+function getPluginVersion(pluginPath) {
+  const pluginFile = path.join(pluginPath, 'alpacaissuetracker.php');
+  const pluginContents = fs.readFileSync(pluginFile, 'utf8');
+  const versionMatch = pluginContents.match(
+    /^\s*\*?\s*Version:\s*(\S.*?)\s*$/im,
+  );
+
+  if (!versionMatch) {
+    throw new Error(`Could not read the plugin version from ${pluginFile}.`);
+  }
+
+  return versionMatch[1];
+}
+
+/**
  * Execute the Playwright suite with paths to the prepared plugin and fixture.
  *
  * @param {string}   pluginPath       Extracted plugin archive directory.
  * @param {string}   fixturePath      Directory containing the seed file.
  * @param {string[]} wordpressTargets WordPress channels to test.
  * @param {string[]} extensionModules Paths to extra check modules.
+ * @param {string}   browserMode      Browser visibility mode.
+ * @param {string[]} runOptions       Selected run options for failure reports.
  * @return {Promise<void>}
  */
 async function runPlaywright(
@@ -269,9 +364,16 @@ async function runPlaywright(
   fixturePath,
   wordpressTargets,
   extensionModules,
+  browserMode,
+  runOptions,
 ) {
   const executable = process.platform === 'win32' ? 'npx.cmd' : 'npx';
-  await runCommand(executable, ['playwright', 'test'], {
+  const args = ['playwright', 'test'];
+  if (browserMode === 'headed') {
+    args.push('--headed');
+  }
+
+  await runCommand(executable, args, {
     inherit: true,
     env: {
       ...process.env,
@@ -281,6 +383,7 @@ async function runPlaywright(
       ALPACA_E2E_FIXTURE_PATH: fixturePath,
       ALPACA_E2E_WORDPRESS_TARGETS: wordpressTargets.join(','),
       ALPACA_E2E_EXTENSION_MODULES: JSON.stringify(extensionModules),
+      ALPACA_E2E_RUN_OPTIONS: runOptions.join('\n'),
     },
   });
 }
@@ -293,7 +396,7 @@ async function runPlaywright(
 async function main() {
   if (process.argv.includes('--help')) {
     stdout.write(
-      'Usage: npm run playground:test [-- --source=release|current --wp=both|beta|stable --extension=<module.mjs> ...]\n',
+      'Usage: npm run playground:test [-- --source=release|current|github --branch=<name> --wp=both|beta|stable --browser=headless|headed --extension=<module.mjs> ...]\n',
     );
     return;
   }
@@ -305,6 +408,7 @@ async function main() {
   }
 
   let runDirectory;
+  let githubCheckoutDirectory;
 
   try {
     const extensionModules = getOptions('extension').map((modulePath) => {
@@ -333,10 +437,26 @@ async function main() {
         label: 'Latest public WordPress.org release',
         hint: 'Download the latest published plugin ZIP',
       },
+      {
+        value: 'github',
+        label: 'GitHub branch',
+        hint: 'Build and test fetched source (main by default)',
+      },
     ]);
     if (promptApi.isCancel(source)) {
       promptApi.cancel('Test cancelled.');
       return;
+    }
+
+    let branch;
+    if (source === 'github') {
+      branch = await chooseGithubBranch(interactive);
+      if (promptApi.isCancel(branch)) {
+        promptApi.cancel('Test cancelled.');
+        return;
+      }
+    } else if (getOption('branch') !== undefined) {
+      throw new Error('--branch can only be used with --source=github.');
     }
 
     const wpSelection = await choose('wp', 'Which WordPress versions?', [
@@ -353,18 +473,43 @@ async function main() {
       return;
     }
 
+    const browserMode = await choose(
+      'browser',
+      'How should browser checks run?',
+      [
+        {
+          value: 'headless',
+          label: 'Headless',
+          hint: 'Run without a visible browser',
+        },
+        {
+          value: 'headed',
+          label: 'Visible browser',
+          hint: 'Watch the checks in Chromium',
+        },
+      ],
+      'headless',
+    );
+    if (promptApi.isCancel(browserMode)) {
+      promptApi.cancel('Test cancelled.');
+      return;
+    }
+
     const wordpressTargets =
       wpSelection === 'both' ? ['beta', 'stable'] : [wpSelection];
-    const sourceLabel =
-      source === 'current'
-        ? 'Current local codebase'
-        : 'Latest public WordPress.org release';
+    let sourceLabel = 'Latest public WordPress.org release';
+    if (source === 'current') {
+      sourceLabel = 'Current local codebase';
+    } else if (source === 'github') {
+      sourceLabel = `GitHub branch: ${branch}`;
+    }
     const wordpressLabel = wordpressTargets
       .map((target) => (target === 'stable' ? 'latest stable' : target))
       .join(' and ');
     const planLines = [
       `Plugin: ${sourceLabel}`,
       `WordPress: ${wordpressLabel}`,
+      `Browser: ${browserMode === 'headed' ? 'visible' : 'headless'}`,
     ];
     if (extensionModules.length > 0) {
       planLines.push(
@@ -398,6 +543,42 @@ async function main() {
         path.join(rootDir, 'alpaca-issue-tracker.zip'),
         pluginZipPath,
       );
+    } else if (source === 'github') {
+      githubCheckoutDirectory = fs.mkdtempSync(
+        path.join(os.tmpdir(), 'alpaca-playground-github-'),
+      );
+      const checkoutPath = path.join(githubCheckoutDirectory, 'checkout');
+      fs.mkdirSync(checkoutPath);
+      await runStage(
+        interactive,
+        `Fetching GitHub branch ${branch} with Playground`,
+        'GitHub branch fetched',
+        () => fetchGithubBranch(branch, checkoutPath),
+      );
+      await runStage(
+        interactive,
+        'Installing branch dependencies',
+        'Branch dependencies installed',
+        async () => {
+          await runCommand('npm', ['ci'], { cwd: checkoutPath });
+          await runCommand('composer', ['install', '--no-interaction'], {
+            cwd: checkoutPath,
+          });
+        },
+      );
+      await runStage(interactive, 'Linting branch files', 'Lint passed', () =>
+        runNpmScript('lint', checkoutPath),
+      );
+      await runStage(
+        interactive,
+        'Building branch plugin ZIP',
+        'Plugin ZIP built',
+        () => runNpmScript('zip', checkoutPath),
+      );
+      fs.copyFileSync(
+        path.join(checkoutPath, 'alpaca-issue-tracker.zip'),
+        pluginZipPath,
+      );
     } else {
       const releaseVersion = await runStage(
         interactive,
@@ -420,6 +601,7 @@ async function main() {
           path.join(runDirectory, 'extracted-plugin'),
         ),
     );
+    const pluginVersion = getPluginVersion(pluginPath);
     const fixturePath = path.join(runDirectory, 'fixtures');
     fs.mkdirSync(fixturePath, { recursive: true });
     fs.copyFileSync(
@@ -442,6 +624,15 @@ async function main() {
       fixturePath,
       wordpressTargets,
       extensionModules,
+      browserMode,
+      [
+        `Alpaca: ${sourceLabel} (version ${pluginVersion})`,
+        `WordPress: ${wordpressLabel}`,
+        `Browser: ${browserMode === 'headed' ? 'visible' : 'headless'}`,
+        ...extensionModules.map(
+          (modulePath) => `Extension checks: ${path.basename(modulePath)}`,
+        ),
+      ],
     );
 
     if (interactive) {
@@ -450,6 +641,9 @@ async function main() {
       stdout.write('All selected Playground checks passed.\n');
     }
   } finally {
+    if (githubCheckoutDirectory) {
+      fs.rmSync(githubCheckoutDirectory, { recursive: true, force: true });
+    }
     if (runDirectory) {
       fs.rmSync(runDirectory, { recursive: true, force: true });
     }

@@ -1,4 +1,16 @@
+const fs = require('node:fs');
+const path = require('node:path');
+
 const progressAnnotation = 'playground-progress-total';
+const failureLinePattern = /^- (.*): (.+)$/;
+
+function formatDuration(duration) {
+  const totalSeconds = Math.floor(duration / 1000);
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+
+  return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+}
 
 class PlaygroundProgressReporter {
   constructor() {
@@ -8,9 +20,19 @@ class PlaygroundProgressReporter {
     this.completedChecks = 0;
     this.tests = [];
     this.results = [];
+    this.suiteStartedAt = 0;
+    this.activeTest = null;
+    this.activeLabel = '';
+    this.activeState = 'start';
+    this.elapsedInterval = null;
+    this.failureLogDirectory = path.join(__dirname, '..', 'playground', 'log');
+    this.runOptions = (process.env.ALPACA_E2E_RUN_OPTIONS || '')
+      .split(/\r?\n/)
+      .filter(Boolean);
   }
 
   onBegin(_config, suite) {
+    this.suiteStartedAt = Date.now();
     this.tests = suite.allTests();
     this.totalChecks = this.tests.reduce((total, test) => {
       const annotation = test.annotations.find(
@@ -35,7 +57,11 @@ class PlaygroundProgressReporter {
     const suiteTitle =
       suitePath.length > 1 ? suitePath[suitePath.length - 2] : test.title;
 
-    this.render(`Starting ${suiteTitle}`, 'start');
+    this.activeTest = test;
+    this.activeLabel = `Starting ${suiteTitle}`;
+    this.activeState = 'start';
+    this.startElapsedTimer();
+    this.render(this.activeLabel, this.activeState);
   }
 
   onStepBegin(test, _result, step) {
@@ -47,7 +73,9 @@ class PlaygroundProgressReporter {
     const suiteTitle =
       suitePath.length > 1 ? suitePath[suitePath.length - 2] : test.title;
 
-    this.render(`${suiteTitle}: ${step.title}`, 'running');
+    this.activeLabel = `${suiteTitle}: ${step.title}`;
+    this.activeState = 'running';
+    this.render(this.activeLabel, this.activeState);
   }
 
   onStepEnd(_test, _result, step) {
@@ -56,14 +84,19 @@ class PlaygroundProgressReporter {
     }
 
     this.completedChecks += 1;
-    this.render(step.title, step.error ? 'failed' : 'passed');
+    this.activeLabel = step.title;
+    this.activeState = step.error ? 'failed' : 'passed';
+    this.render(this.activeLabel, this.activeState);
   }
 
   onTestEnd(test, result) {
     this.results.push({ test, result });
+    this.stopElapsedTimer();
+    this.activeTest = null;
   }
 
   onEnd(result) {
+    this.stopElapsedTimer();
     if (this.isInteractive) {
       process.stdout.write('\n');
     }
@@ -77,7 +110,8 @@ class PlaygroundProgressReporter {
       .join(', ');
     const summary =
       `Browser checks finished: ${this.completedChecks}/${this.totalChecks} labelled expectations; ` +
-      `${testSummary || 'no tests completed'} (${result.status}).`;
+      `${testSummary || 'no tests completed'} (${result.status}) in ` +
+      `${formatDuration(Date.now() - this.suiteStartedAt)}.`;
 
     this.writeLine(
       result.status === 'passed'
@@ -85,17 +119,170 @@ class PlaygroundProgressReporter {
         : this.color(summary, '31'),
     );
 
+    const failedResults = this.results.filter(
+      ({ result: testResult }) =>
+        !['passed', 'skipped'].includes(testResult.status),
+    );
+    if (failedResults.length > 0) {
+      const failures = failedResults.flatMap(({ test, result: testResult }) =>
+        this.getFailures(test, testResult),
+      );
+      const reportPath = this.writeFailureReport(result, failedResults);
+
+      this.writeLine('');
+      this.writeLine('Failed checks:');
+      this.writeFailureTable(failures);
+      this.writeLine(
+        `Detailed error report: ${path.relative(
+          path.join(__dirname, '..'),
+          reportPath,
+        )}`,
+      );
+      return;
+    }
+
     for (const { test, result: testResult } of this.results) {
-      if (testResult.status === 'passed') {
-        continue;
+      this.writeLine(`  ${test.title}: ${testResult.status}`);
+    }
+  }
+
+  getFailures(test, testResult) {
+    const errors = testResult.errors || [];
+    const checkFailures = errors.flatMap((error) => {
+      const message = error.message || '';
+      const suitePath = test.titlePath();
+      const targetTitle = suitePath.find((title) =>
+        title.startsWith('Alpaca on WordPress '),
+      );
+      const target = targetTitle
+        ? targetTitle.replace('Alpaca on WordPress ', '')
+        : 'unknown';
+
+      return message
+        .split(/\r?\n/)
+        .map((line) => line.match(failureLinePattern))
+        .filter(Boolean)
+        .map((match) => ({
+          target,
+          check: match[1],
+          reason: match[2],
+        }));
+    });
+
+    if (checkFailures.length > 0) {
+      return checkFailures;
+    }
+
+    const suitePath = test.titlePath();
+    const targetTitle = suitePath.find((title) =>
+      title.startsWith('Alpaca on WordPress '),
+    );
+    const target = targetTitle
+      ? targetTitle.replace('Alpaca on WordPress ', '')
+      : 'unknown';
+    const firstError = errors.find((error) => error.message);
+
+    return [
+      {
+        target,
+        check: test.title,
+        reason: firstError
+          ? firstError.message.split(/\r?\n/, 1)[0].replace(/^Error:\s*/, '')
+          : `Test ${testResult.status}`,
+      },
+    ];
+  }
+
+  writeFailureTable(failures) {
+    const columns = [
+      { title: 'WordPress', width: 12, key: 'target' },
+      { title: 'Check', width: 42, key: 'check' },
+      { title: 'Failure', width: 56, key: 'reason' },
+    ];
+    const border =
+      '+' + columns.map(({ width }) => '-'.repeat(width + 2)).join('+') + '+';
+    const formatRow = (values) =>
+      `| ${values
+        .map((value, index) => {
+          const width = columns[index].width;
+          const text =
+            value.length > width ? `${value.slice(0, width - 3)}...` : value;
+
+          return text.padEnd(width);
+        })
+        .join(' | ')} |`;
+
+    this.writeLine(border);
+    this.writeLine(formatRow(columns.map(({ title }) => title)));
+    this.writeLine(border);
+    for (const failure of failures) {
+      this.writeLine(
+        formatRow(columns.map(({ key }) => String(failure[key] || ''))),
+      );
+    }
+    this.writeLine(border);
+  }
+
+  writeFailureReport(result, failedResults) {
+    const timestamp = new Date().toISOString();
+    const fileTimestamp = timestamp.replace(/[:.]/g, '-');
+    const reportPath = path.join(
+      this.failureLogDirectory,
+      `playground-test-${fileTimestamp}.txt`,
+    );
+    const runOptionsSection = ['Run options:', ...this.runOptions].join('\n');
+    const sections = [
+      'Playground test failure report',
+      `Generated: ${timestamp}`,
+      runOptionsSection,
+      `Suite status: ${result.status}`,
+    ];
+
+    for (const { test, result: testResult } of failedResults) {
+      const errors = (testResult.errors || [])
+        .map((error) => error.stack || error.message || String(error))
+        .join('\n\n');
+
+      sections.push(
+        [
+          `Test: ${test.titlePath().join(' > ')}`,
+          `Status: ${testResult.status}`,
+          'Errors:',
+          errors || 'No error details were provided by Playwright.',
+        ].join('\n'),
+      );
+    }
+
+    fs.mkdirSync(this.failureLogDirectory, { recursive: true });
+    fs.writeFileSync(reportPath, `${sections.join('\n\n')}\n`, 'utf8');
+    return reportPath;
+  }
+
+  startElapsedTimer() {
+    this.stopElapsedTimer();
+    this.elapsedInterval = setInterval(() => {
+      if (!this.activeTest) {
+        return;
       }
 
-      this.writeLine(`  ${test.title}: ${testResult.status}`);
-      for (const error of testResult.errors) {
-        if (error.message) {
-          this.writeLine(`    ${error.message}`);
-        }
+      if (this.isInteractive) {
+        this.render(this.activeLabel, this.activeState);
+        return;
       }
+
+      const elapsedSeconds = Math.floor(
+        (Date.now() - this.suiteStartedAt) / 1000,
+      );
+      if (elapsedSeconds > 0 && elapsedSeconds % 10 === 0) {
+        this.render(this.activeLabel, this.activeState);
+      }
+    }, 1000);
+  }
+
+  stopElapsedTimer() {
+    if (this.elapsedInterval) {
+      clearInterval(this.elapsedInterval);
+      this.elapsedInterval = null;
     }
   }
 
@@ -105,21 +292,26 @@ class PlaygroundProgressReporter {
       this.totalChecks,
       this.completedChecks + (isRunning ? 1 : 0),
     );
+    const elapsedLabel = `[${formatDuration(Date.now() - this.suiteStartedAt)}]`;
 
     if (!this.isInteractive) {
       if (state === 'start') {
-        this.writeLine(`[${progress}/${this.totalChecks}] ${label}`);
+        this.writeLine(
+          `[${progress}/${this.totalChecks}] ${elapsedLabel} ${label}`,
+        );
         return;
       }
 
       if (state === 'running') {
-        this.writeLine(`[${progress}/${this.totalChecks}] Running: ${label}`);
+        this.writeLine(
+          `[${progress}/${this.totalChecks}] ${elapsedLabel} Running: ${label}`,
+        );
         return;
       }
 
       const marker = state === 'passed' ? 'PASS' : 'FAIL';
       this.writeLine(
-        `${marker} [${this.completedChecks}/${this.totalChecks}] ${label}`,
+        `${marker} [${this.completedChecks}/${this.totalChecks}] ${elapsedLabel} ${label}`,
       );
       return;
     }
@@ -131,10 +323,11 @@ class PlaygroundProgressReporter {
         : Math.floor((progress / this.totalChecks) * barWidth);
     const bar = '#'.repeat(filledWidth) + '-'.repeat(barWidth - filledWidth);
     const progressLabel = `[${progress}/${this.totalChecks}]`;
+    const timerWidth = elapsedLabel.length;
     const terminalWidth = process.stdout.columns || 100;
     const availableLabelWidth = Math.max(
       12,
-      terminalWidth - barWidth - progressLabel.length - 5,
+      terminalWidth - barWidth - progressLabel.length - timerWidth - 7,
     );
     const visibleLabel =
       label.length > availableLabelWidth
@@ -146,7 +339,7 @@ class PlaygroundProgressReporter {
     } else if (state === 'failed') {
       colorCode = '31';
     }
-    const line = `${this.color(`[${bar}]`, colorCode)} ${progressLabel} ${this.color(visibleLabel, colorCode)}`;
+    const line = `${this.color(`[${bar}]`, colorCode)} ${progressLabel} ${elapsedLabel} ${this.color(visibleLabel, colorCode)}`;
 
     process.stdout.write(`\r\x1b[2K${line}`);
   }

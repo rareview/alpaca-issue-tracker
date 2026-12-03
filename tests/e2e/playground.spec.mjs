@@ -75,6 +75,30 @@ function localDateOffset(days) {
   return `${date.getFullYear()}-${month}-${day}`;
 }
 
+function summarizeFailure(error) {
+  const message = error instanceof Error ? error.message : String(error);
+  const lines = message.split(/\r?\n/);
+  const conciseLine = lines.find((line) =>
+    /\b(?:timed out|timeout|not found|strict mode violation|net::ERR_[A-Z_]+|target closed|page closed)\b/i.test(
+      line,
+    ),
+  );
+
+  return (conciseLine || lines[0] || 'Unknown error')
+    .trim()
+    .replace(/^Error:\s*/, '');
+}
+
+function formatVerboseError(error) {
+  const details =
+    error instanceof Error ? error.stack || error.message : String(error);
+
+  return details
+    .split(/\r?\n/)
+    .map((line) => `    ${line}`)
+    .join('\n');
+}
+
 const extensionModules = await Promise.all(
   extensionModulePaths.map(
     (modulePath) => import(pathToFileURL(modulePath).href),
@@ -1064,18 +1088,20 @@ for (const target of selectedTargets) {
         if (failures.length > 0) {
           const failureDetails = failures
             .map(({ label, error, recoveryError }) => {
-              const errorMessage =
-                error instanceof Error ? error.message : String(error);
-              const summary = errorMessage.split('\n')[0];
+              const summary = summarizeFailure(error);
               const recoverySummary = recoveryError
-                ? `; board recovery failed: ${
-                    recoveryError instanceof Error
-                      ? recoveryError.message.split('\n')[0]
-                      : String(recoveryError)
-                  }`
+                ? `; board recovery failed: ${summarizeFailure(
+                    recoveryError,
+                  )}`
+                : '';
+              const verboseError = formatVerboseError(error);
+              const verboseRecoveryError = recoveryError
+                ? `\n  Board recovery error:\n${formatVerboseError(
+                    recoveryError,
+                  )}`
                 : '';
 
-              return `- ${label}: ${summary}${recoverySummary}`;
+              return `- ${label}: ${summary}${recoverySummary}\n  Check error:\n${verboseError}${verboseRecoveryError}`;
             })
             .join('\n');
 
