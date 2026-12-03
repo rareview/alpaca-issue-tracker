@@ -377,10 +377,21 @@ for (const target of selectedTargets) {
         await commentInput.press('End');
         await commentInput.type(` ${commentText}`);
         await dialog.getByRole('button', { name: 'Submit Comment' }).click();
-        await expect(dialog).toContainText(commentText);
+        const matchingComments = dialog
+          .locator('.alpaca-timeline-item')
+          .filter({ hasText: commentText });
+        await expect(matchingComments).toHaveCount(1);
+        await expect(commentInput).toHaveValue('');
         await closeIssue(page);
 
         await expectNewIssueNotification(state);
+        const reopenedDialog = await openFixtureIssue(page);
+        await expect(
+          reopenedDialog
+            .locator('.alpaca-timeline-item')
+            .filter({ hasText: commentText }),
+        ).toHaveCount(1);
+        await closeIssue(page);
       },
     );
 
@@ -422,9 +433,7 @@ for (const target of selectedTargets) {
           month: 'long',
           day: 'numeric',
           year: 'numeric',
-        }).format(
-          new Date(dateParts[0], dateParts[1] - 1, dateParts[2]),
-        );
+        }).format(new Date(dateParts[0], dateParts[1] - 1, dateParts[2]));
         const dateButton = page.locator(
           `.components-datetime__date__day[aria-label^="${dateLabel}"]`,
         );
@@ -584,9 +593,7 @@ for (const target of selectedTargets) {
         await expect(visibleCards.filter({ hasText: title })).toBeVisible();
       }
       for (const title of ['Fix checkout error on Safari']) {
-        await expect(
-          visibleCards.filter({ hasText: title }),
-        ).toHaveCount(0);
+        await expect(visibleCards.filter({ hasText: title })).toHaveCount(0);
       }
     });
 
@@ -598,15 +605,28 @@ for (const target of selectedTargets) {
         .locator('.alpaca-subissues-text-control textarea')
         .last();
       await titleInput.fill(state.checklistTitle);
+      const createResponse = page.waitForResponse(
+        (response) =>
+          response.request().method() === 'POST' &&
+          response.url().includes('/alpaca/v1/subissues'),
+      );
       await titleInput.press('Enter');
+      expect((await createResponse).ok()).toBe(true);
       await expect(
         dialog
           .locator('.alpaca-subissues-item')
           .filter({ hasText: state.checklistTitle }),
-      ).toBeVisible();
+      ).toHaveCount(1);
       await closeIssue(page);
 
       await expectNewIssueNotification(state);
+      const reopenedDialog = await openFixtureIssue(page);
+      await expect(
+        reopenedDialog
+          .locator('.alpaca-subissues-item')
+          .filter({ hasText: state.checklistTitle }),
+      ).toHaveCount(1);
+      await closeIssue(page);
     });
 
     check('Checklist item title can be edited', async ({ page, state }) => {
@@ -686,7 +706,7 @@ for (const target of selectedTargets) {
           page
             .locator('#project-board .alpaca-item')
             .filter({ hasText: state.editedChecklistTitle }),
-        ).toBeVisible();
+        ).toHaveCount(1);
         await expectNewIssueNotification(state);
       },
     );
@@ -701,15 +721,28 @@ for (const target of selectedTargets) {
           .locator('.alpaca-subissues-text-control textarea')
           .last();
         await titleInput.fill(state.checklistDeleteTitle);
+        const createResponse = page.waitForResponse(
+          (response) =>
+            response.request().method() === 'POST' &&
+            response.url().includes('/alpaca/v1/subissues'),
+        );
         await titleInput.press('Enter');
+        expect((await createResponse).ok()).toBe(true);
         await expect(
           dialog
             .locator('.alpaca-subissues-item')
             .filter({ hasText: state.checklistDeleteTitle }),
-        ).toBeVisible();
+        ).toHaveCount(1);
         await closeIssue(page);
 
         await expectNewIssueNotification(state);
+        const reopenedDialog = await openFixtureIssue(page);
+        await expect(
+          reopenedDialog
+            .locator('.alpaca-subissues-item')
+            .filter({ hasText: state.checklistDeleteTitle }),
+        ).toHaveCount(1);
+        await closeIssue(page);
       },
     );
 
@@ -900,9 +933,9 @@ for (const target of selectedTargets) {
           .locator('#project-board .alpaca-item')
           .filter({ hasText: fixtureTitle });
         await expect(card).toBeVisible();
-        await expect(
-          card.locator('.alpaca-item-datapoints > *'),
-        ).toHaveCount(0);
+        await expect(card.locator('.alpaca-item-datapoints > *')).toHaveCount(
+          0,
+        );
       },
     );
 
@@ -947,6 +980,40 @@ for (const target of selectedTargets) {
         const datapoints = card.locator('.alpaca-item-datapoints');
         await expect(datapoints).toBeVisible();
         await expect(datapoints).toContainText(recipientDisplayName);
+      },
+    );
+
+    check(
+      'Creating an issue saves exactly one issue and comment',
+      async ({ page }) => {
+        const title = 'E2E new board issue';
+        const comment = 'E2E initial issue comment';
+        await page.goto(`${playground.serverUrl}${boardPath}`);
+        await page
+          .getByRole('button', { name: 'Add Issue', exact: true })
+          .click();
+        const dialog = page.getByRole('dialog');
+        await dialog.getByRole('textbox', { name: 'Issue title' }).fill(title);
+        await dialog
+          .getByPlaceholder('Add a comment to the issue…')
+          .fill(comment);
+        await dialog.getByRole('button', { name: 'Create Issue' }).click();
+        await expect(dialog).toHaveCount(0);
+
+        const cards = page
+          .locator('#project-board .alpaca-item[draggable="true"]')
+          .filter({ hasText: title });
+        await expect(cards).toHaveCount(1);
+        await page.reload();
+        await expect(cards).toHaveCount(1);
+        await cards.click();
+        const createdDialog = page.getByRole('dialog');
+        await expect(
+          createdDialog
+            .locator('.alpaca-timeline-item')
+            .filter({ hasText: comment }),
+        ).toHaveCount(1);
+        await closeIssue(page);
       },
     );
 
