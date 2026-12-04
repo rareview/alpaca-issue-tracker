@@ -628,6 +628,7 @@ const AlpacaIssue = ({
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [editedTitle, setEditedTitle] = useState('');
   const [subissues, setSubissues] = useState([]);
+  const [isChecklistExpanded, setIsChecklistExpanded] = useState(false);
   const [commentRefreshKey] = useState(0);
   const [snackbars, setSnackbars] = useState([]);
   const [issueComment, setIssueComment] = useState('');
@@ -828,6 +829,7 @@ const AlpacaIssue = ({
     }
     setSelectedIssueTab('comments');
     setIssueTabPanelMountKey(0);
+    setIsChecklistExpanded(false);
   }, [issueId, isOpen]);
 
   const getAssigneeNamesFromIssue = useCallback(
@@ -2319,6 +2321,8 @@ const AlpacaIssue = ({
   const checklistItems = subissues.filter(
     (subissue) => !subissue?.isDraft && subissue?.id,
   );
+  const showChecklist =
+    checklistItems.length > 0 || isChecklistExpanded;
   const checklistProgress = {
     total: checklistItems.length,
     completed: checklistItems.filter((subissue) => subissue?.isCompleted)
@@ -2575,233 +2579,254 @@ const AlpacaIssue = ({
 
               {!isCreating && (
                 <div id="subissues" className="alpaca-subissues-block">
-                  <div className="alpaca-details-grid__label alpaca-subissues-header">
-                    <span className="alpaca-subissues-title">
-                      {__('Checklist', 'alpaca-issue-tracker')}
-                    </span>
-                    {checklistProgress.total > 0 && (
-                      <div className="alpaca-subissues-progress">
-                        <span>{checklistProgressLabel}</span>
-                        <div
-                          className="alpaca-subissues-progress-bar"
-                          role="progressbar"
-                          aria-valuemin={0}
-                          aria-valuenow={checklistProgress.completed}
-                          aria-valuemax={checklistProgress.total}
-                          aria-label={__(
-                            'Checklist progress',
-                            'alpaca-issue-tracker',
-                          )}
-                          aria-valuetext={checklistProgressLabel}
-                        >
-                          <span
-                            className="alpaca-subissues-progress-fill"
-                            aria-hidden="true"
-                            style={{
-                              width: `${
-                                (checklistProgress.completed /
-                                  checklistProgress.total) *
-                                100
-                              }%`,
-                            }}
-                          />
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                  <div className="alpaca-subissues">
-                    <ul className="alpaca-subissues-list">
-                      {subissues.map((subissue) => {
-                        const subissueAssignees = (
-                          Array.isArray(subissue.assignees)
-                            ? subissue.assignees
-                            : []
-                        ).map((assignee) => assignee.name);
-                        const isCompleteLoading =
-                          loadingStates[`subissue-complete-${subissue.id}`];
-                        const isDeleteLoading =
-                          loadingStates[`subissue-delete-${subissue.id}`];
-                        const isPromoteLoading =
-                          loadingStates[`subissue-promote-${subissue.id}`];
-                        const isSaveLoading =
-                          loadingStates[`subissue-${subissue.id}`];
-                        const isAssigneeLoading =
-                          loadingStates[`subissue-assignees-${subissue.id}`];
-
-                        return (
-                          <li
-                            key={subissue.id}
-                            className={`alpaca-subissues-item ${
-                              subissue.isCompleted ? 'is-completed' : ''
-                            } ${subissue.isDraft ? 'is-draft' : ''}`}
+                  {showChecklist ? (
+                    <div className="alpaca-details-grid__label alpaca-subissues-header">
+                      <span className="alpaca-subissues-title">
+                        {__('Checklist', 'alpaca-issue-tracker')}
+                      </span>
+                      {checklistProgress.total > 0 && (
+                        <div className="alpaca-subissues-progress">
+                          <span>{checklistProgressLabel}</span>
+                          <div
+                            className="alpaca-subissues-progress-bar"
+                            role="progressbar"
+                            aria-valuemin={0}
+                            aria-valuenow={checklistProgress.completed}
+                            aria-valuemax={checklistProgress.total}
+                            aria-label={__(
+                              'Checklist progress',
+                              'alpaca-issue-tracker',
+                            )}
+                            aria-valuetext={checklistProgressLabel}
                           >
-                            <div
-                              className={`alpaca-subissues-main ${
-                                subissue.isDraft ? 'is-draft' : ''
-                              }`}
+                            <span
+                              className="alpaca-subissues-progress-fill"
+                              aria-hidden="true"
+                              style={{
+                                width: `${
+                                  (checklistProgress.completed /
+                                    checklistProgress.total) *
+                                  100
+                                }%`,
+                              }}
+                            />
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <Button
+                      className="alpaca-subissues-add-checklist"
+                      isTertiary
+                      onClick={() => {
+                        setIsChecklistExpanded(true);
+                        setSubissues((prev) =>
+                          prev.some((subissue) => subissue.isDraft)
+                            ? prev
+                            : [...prev, createDraftSubissue()],
+                        );
+                      }}
+                    >
+                      {__('Add a checklist', 'alpaca-issue-tracker')}
+                    </Button>
+                  )}
+                  {showChecklist && (
+                    <div className="alpaca-subissues">
+                      <ul className="alpaca-subissues-list">
+                        {subissues.map((subissue) => {
+                          const subissueAssignees = (
+                            Array.isArray(subissue.assignees)
+                              ? subissue.assignees
+                              : []
+                          ).map((assignee) => assignee.name);
+                          const isCompleteLoading =
+                            loadingStates[`subissue-complete-${subissue.id}`];
+                          const isDeleteLoading =
+                            loadingStates[`subissue-delete-${subissue.id}`];
+                          const isPromoteLoading =
+                            loadingStates[`subissue-promote-${subissue.id}`];
+                          const isSaveLoading =
+                            loadingStates[`subissue-${subissue.id}`];
+                          const isAssigneeLoading =
+                            loadingStates[`subissue-assignees-${subissue.id}`];
+
+                          return (
+                            <li
+                              key={subissue.id}
+                              className={`alpaca-subissues-item ${
+                                subissue.isCompleted ? 'is-completed' : ''
+                              } ${subissue.isDraft ? 'is-draft' : ''}`}
                             >
-                              {subissue.isDraft ? (
-                                <span
-                                  className="alpaca-subissues-checkbox-placeholder"
-                                  aria-hidden="true"
-                                />
-                              ) : (
-                                <CheckboxControl
-                                  __nextHasNoMarginBottom
-                                  label=""
-                                  hideLabelFromVision
-                                  checked={subissue.isCompleted}
-                                  onChange={(isChecked) =>
-                                    handleSubissueToggleCompleted(
+                              <div
+                                className={`alpaca-subissues-main ${
+                                  subissue.isDraft ? 'is-draft' : ''
+                                }`}
+                              >
+                                {subissue.isDraft ? (
+                                  <span
+                                    className="alpaca-subissues-checkbox-placeholder"
+                                    aria-hidden="true"
+                                  />
+                                ) : (
+                                  <CheckboxControl
+                                    __nextHasNoMarginBottom
+                                    label=""
+                                    hideLabelFromVision
+                                    checked={subissue.isCompleted}
+                                    onChange={(isChecked) =>
+                                      handleSubissueToggleCompleted(
+                                        subissue.id,
+                                        isChecked,
+                                      )
+                                    }
+                                    disabled={isCompleteLoading}
+                                  />
+                                )}
+                                <SubissueTitleField
+                                  value={subissue.title}
+                                  placeholder={
+                                    subissue.isDraft
+                                      ? __(
+                                          'Add a checklist item…',
+                                          'alpaca-issue-tracker',
+                                        )
+                                      : __(
+                                          'Enter title…',
+                                          'alpaca-issue-tracker',
+                                        )
+                                  }
+                                  autoFocusOnMount={
+                                    subissue.isDraft && subissue.isEditing
+                                  }
+                                  onChange={(newValue) =>
+                                    handleSubissueDraftChange(
                                       subissue.id,
-                                      isChecked,
+                                      newValue,
                                     )
                                   }
-                                  disabled={isCompleteLoading}
-                                />
-                              )}
-                              <SubissueTitleField
-                                value={subissue.title}
-                                placeholder={
-                                  subissue.isDraft
-                                    ? __(
-                                        'Add a checklist item…',
-                                        'alpaca-issue-tracker',
-                                      )
-                                    : __(
-                                        'Enter title…',
-                                        'alpaca-issue-tracker',
-                                      )
-                                }
-                                autoFocusOnMount={
-                                  subissue.isDraft && subissue.isEditing
-                                }
-                                onChange={(newValue) =>
-                                  handleSubissueDraftChange(
-                                    subissue.id,
-                                    newValue,
-                                  )
-                                }
-                                onFocus={() =>
-                                  setSubissues((prev) =>
-                                    prev.map((item) =>
-                                      item.id === subissue.id
-                                        ? { ...item, isEditing: true }
-                                        : item,
-                                    ),
-                                  )
-                                }
-                                onBlur={
-                                  subissue.isDraft
-                                    ? undefined
-                                    : () =>
-                                        handleSubissueTitleSave(subissue.id)
-                                }
-                                onKeyDown={(event) => {
-                                  if (event.key === 'Enter') {
-                                    event.preventDefault();
-                                    handleSubissueTitleSave(subissue.id);
-                                  } else if (event.key === 'Escape') {
-                                    event.preventDefault();
-                                    handleSubissueTitleCancel(subissue.id);
+                                  onFocus={() =>
+                                    setSubissues((prev) =>
+                                      prev.map((item) =>
+                                        item.id === subissue.id
+                                          ? { ...item, isEditing: true }
+                                          : item,
+                                      ),
+                                    )
                                   }
-                                }}
-                                disabled={isSaveLoading}
-                              />
-                              {subissue.isDraft && (
-                                <CancelButton
-                                  label={__(
-                                    'Cancel adding checklist item',
-                                    'alpaca-issue-tracker',
-                                  )}
-                                  onMouseDown={(event) => event.preventDefault()}
-                                  onClick={() =>
-                                    handleSubissueTitleCancel(subissue.id)
+                                  onBlur={
+                                    subissue.isDraft
+                                      ? undefined
+                                      : () =>
+                                          handleSubissueTitleSave(subissue.id)
                                   }
+                                  onKeyDown={(event) => {
+                                    if (event.key === 'Enter') {
+                                      event.preventDefault();
+                                      handleSubissueTitleSave(subissue.id);
+                                    } else if (event.key === 'Escape') {
+                                      event.preventDefault();
+                                      handleSubissueTitleCancel(subissue.id);
+                                    }
+                                  }}
                                   disabled={isSaveLoading}
                                 />
-                              )}
-                              {!subissue.isDraft && (
-                                <>
-                                  <SubissueAssigneeControl
-                                    assignees={subissueAssignees}
-                                    allUsers={stableUsers}
-                                    allUserObjects={allUserObjects}
-                                    onChange={(newAssignees) =>
-                                      handleSubissueAssigneeChange(
-                                        subissue.id,
-                                        newAssignees,
-                                      )
-                                    }
-                                    isDraft={subissue.isDraft}
-                                    isLoading={isAssigneeLoading}
-                                  />
-                                  <Button
-                                    className="alpaca-subissues-promote"
-                                    icon={
-                                      <span className="alpaca-icon-promote"></span>
-                                    }
+                                {subissue.isDraft && (
+                                  <CancelButton
                                     label={__(
-                                      'Promote',
+                                      'Cancel adding checklist item',
                                       'alpaca-issue-tracker',
                                     )}
-                                    showTooltip
-                                    tooltipPosition="top"
                                     onMouseDown={(event) =>
                                       event.preventDefault()
                                     }
                                     onClick={() =>
-                                      handleSubissuePromote(subissue.id)
+                                      handleSubissueTitleCancel(subissue.id)
                                     }
-                                    disabled={isPromoteLoading}
+                                    disabled={isSaveLoading}
                                   />
-                                  {canDeleteIssues && (
+                                )}
+                                {!subissue.isDraft && (
+                                  <>
+                                    <SubissueAssigneeControl
+                                      assignees={subissueAssignees}
+                                      allUsers={stableUsers}
+                                      allUserObjects={allUserObjects}
+                                      onChange={(newAssignees) =>
+                                        handleSubissueAssigneeChange(
+                                          subissue.id,
+                                          newAssignees,
+                                        )
+                                      }
+                                      isDraft={subissue.isDraft}
+                                      isLoading={isAssigneeLoading}
+                                    />
                                     <Button
-                                      className="alpaca-subissues-delete"
-                                      icon="trash"
+                                      className="alpaca-subissues-promote"
+                                      icon={
+                                        <span className="alpaca-icon-promote"></span>
+                                      }
                                       label={__(
-                                        'Delete',
+                                        'Promote',
                                         'alpaca-issue-tracker',
                                       )}
                                       showTooltip
                                       tooltipPosition="top"
-                                      isDestructive
                                       onMouseDown={(event) =>
                                         event.preventDefault()
                                       }
                                       onClick={() =>
-                                        handleSubissueDelete(subissue.id)
+                                        handleSubissuePromote(subissue.id)
                                       }
-                                      disabled={isDeleteLoading}
+                                      disabled={isPromoteLoading}
                                     />
-                                  )}
-                                </>
-                              )}
+                                    {canDeleteIssues && (
+                                      <Button
+                                        className="alpaca-subissues-delete"
+                                        icon="trash"
+                                        label={__(
+                                          'Delete',
+                                          'alpaca-issue-tracker',
+                                        )}
+                                        showTooltip
+                                        tooltipPosition="top"
+                                        isDestructive
+                                        onMouseDown={(event) =>
+                                          event.preventDefault()
+                                        }
+                                        onClick={() =>
+                                          handleSubissueDelete(subissue.id)
+                                        }
+                                        disabled={isDeleteLoading}
+                                      />
+                                    )}
+                                  </>
+                                )}
+                              </div>
+                            </li>
+                          );
+                        })}
+                        {!subissues.some((subissue) => subissue.isDraft) && (
+                          <li className="alpaca-subissues-add-item">
+                            <div className="alpaca-subissues-main alpaca-subissues-add-row">
+                              <span
+                                className="alpaca-subissues-checkbox-placeholder"
+                                aria-hidden="true"
+                              />
+                              <SubissueTitleField
+                                value=""
+                                placeholder={__(
+                                  'Add a checklist item…',
+                                  'alpaca-issue-tracker',
+                                )}
+                                onChange={handleSubissuePlaceholderChange}
+                                onFocus={handleAddSubissueDraft}
+                              />
                             </div>
                           </li>
-                        );
-                      })}
-                      {!subissues.some((subissue) => subissue.isDraft) && (
-                        <li className="alpaca-subissues-add-item">
-                          <div className="alpaca-subissues-main alpaca-subissues-add-row">
-                            <span
-                              className="alpaca-subissues-checkbox-placeholder"
-                              aria-hidden="true"
-                            />
-                            <SubissueTitleField
-                              value=""
-                              placeholder={__(
-                                'Add a checklist item…',
-                                'alpaca-issue-tracker',
-                              )}
-                              onChange={handleSubissuePlaceholderChange}
-                              onFocus={handleAddSubissueDraft}
-                            />
-                          </div>
-                        </li>
-                      )}
-                    </ul>
-                  </div>
+                        )}
+                      </ul>
+                    </div>
+                  )}
                 </div>
               )}
 
