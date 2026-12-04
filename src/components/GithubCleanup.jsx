@@ -2,6 +2,8 @@
  * Preview and explicitly remove unchanged GitHub setup resources.
  */
 
+import PropTypes from 'prop-types';
+
 const { useState, useEffect } = wp.element;
 const { __, sprintf } = wp.i18n;
 const { TextControl } = wp.components;
@@ -233,6 +235,11 @@ const GithubCleanup = ({ repo, showTitle = true }) => {
       ) : null}
     </section>
   );
+};
+
+GithubCleanup.propTypes = {
+  repo: PropTypes.string,
+  showTitle: PropTypes.bool,
 };
 
 export default GithubCleanup;
