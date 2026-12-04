@@ -370,10 +370,17 @@
       outline-offset: 2px;
     }
 
-    &:not(:checked) {
-      border-color: transparent;
-      background-color: var(--alpaca-surface, $color-surface-neutral);
-    }
+  }
+
+  .alpaca-subissues-block
+    .alpaca-subissues-item:not(.is-draft)
+    .components-checkbox-control__input[type='checkbox']:not(:checked) {
+    border: 0;
+    background-color: color-mix(
+      in srgb,
+      var(--alpaca-surface, $color-surface-neutral) 94%,
+      var(--alpaca-ink, $color-text-primary) 6%
+    );
   }
 
   .alpaca-subissues-block .components-checkbox-control__input-container {
