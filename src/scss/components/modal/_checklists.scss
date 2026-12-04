@@ -203,6 +203,10 @@
     align-items: center;
     justify-content: flex-end;
     white-space: nowrap;
+
+    .components-button {
+      padding: 0;
+    }
   }
 
   .alpaca-subissues-assignee-preview {
