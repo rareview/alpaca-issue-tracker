@@ -5,9 +5,10 @@
 */
 .wp-admin {
   .alpaca-subissues {
-    background: $color-white;
-    border: 1px solid $color-border;
-    border-radius: $radius-md;
+    background: var(--alpaca-surface, $color-white);
+    border: var(--alpaca-border-width, 1px) solid
+      var(--alpaca-border-muted, $color-border);
+    border-radius: var(--alpaca-radius-md, $radius-md);
     padding: 0;
   }
 
@@ -23,7 +24,7 @@
     display: flex;
     align-items: center;
     gap: $space-sm;
-    color: $color-text-secondary;
+    color: var(--alpaca-text-muted, $color-text-secondary);
     font-size: inherit;
     font-weight: 400;
     text-transform: none;
@@ -36,14 +37,17 @@
     height: $space-xs;
     overflow: hidden;
     border-radius: $radius-pill;
-    background: $color-surface-neutral;
+    background: var(--alpaca-border-muted, $color-surface-neutral);
   }
 
   .alpaca-subissues-progress-fill {
     display: block;
     height: 100%;
     border-radius: $radius-pill;
-    background: var(--wp-components-color-accent, var(--wp-admin-theme-color, #3858e9));
+    background: var(
+      --alpaca-accent,
+      var(--wp-components-color-accent, var(--wp-admin-theme-color, #3858e9))
+    );
     transition: width 240ms ease-out;
   }
 
@@ -65,7 +69,8 @@
     position: relative;
     margin: 0;
     padding-block: $space-2xs;
-    border-bottom: 1px solid $color-border-subtle;
+    border-bottom: var(--alpaca-border-width, 1px) solid
+      var(--alpaca-border-muted, $color-border-subtle);
 
     &:last-child {
       border-bottom: 0;
@@ -119,7 +124,7 @@
 
       &::placeholder {
         font-size: 13px;
-        color: #757575;
+        color: var(--alpaca-text-muted, #757575);
         opacity: 1;
       }
     }
@@ -156,8 +161,11 @@
 
     textarea {
       width: 100%;
-      border: 1px solid transparent;
+      border: none;
+      border-radius: var(--alpaca-radius-control, $radius-sm);
       box-shadow: none;
+      color: var(--alpaca-ink, $color-text-primary);
+      background: var(--alpaca-surface, $color-white);
       min-height: $size-control-sm;
       line-height: $line-height-base;
       text-align: start;
@@ -165,18 +173,17 @@
       overflow: hidden;
       word-break: normal;
       overflow-wrap: break-word;
-      padding-block: 3px;
+      padding-block: 4px;
       padding-inline: 0;
 
-      &:focus {
-        border-color: transparent;
-      }
-
       &:focus:not([data-pointer-focused]) {
-        border-color: var(
-          --wp-components-color-accent,
-          var(--wp-admin-theme-color, #3858e9)
-        );
+        outline: 2px solid
+          color-mix(
+            in srgb,
+            var(--alpaca-accent, var(--wp-admin-theme-color, #3858e9)) 55%,
+            var(--alpaca-ink, #1e1e1e)
+          );
+        outline-offset: 1px;
       }
     }
 
@@ -304,19 +311,15 @@
     mask-image: url('../components/icons/svg/person-plus.svg');
   }
 
-  .alpaca-subissues-block .components-checkbox-control__input[type='checkbox'],
-  .alpaca-subissues-block .components-checkbox-control__input-container,
-  .alpaca-subissues-checkbox-placeholder {
-    border-radius: $radius-round;
-  }
-
   .alpaca-subissues-checkbox-placeholder {
     display: inline-flex;
     align-items: center;
     justify-content: center;
     box-sizing: border-box;
-    border: 1px solid $color-border-control;
-    background: $color-white;
+    border-radius: $radius-round;
+    border: var(--alpaca-border-width, 1px) solid
+      var(--alpaca-border-muted, $color-border-control);
+    background: var(--alpaca-surface, $color-white);
   }
 
   .alpaca-subissues-block .components-checkbox-control__input-container,
@@ -337,20 +340,47 @@
   }
 
   .alpaca-subissues-block .components-checkbox-control__input[type='checkbox'] {
+    --wp-components-color-accent: var(
+      --alpaca-accent,
+      var(--wp-admin-theme-color, #3858e9)
+    );
+
     width: $size-icon-lg;
     min-width: $size-icon-lg;
     height: $size-icon-lg;
     margin-inline-end: 0;
+    border-radius: $radius-round;
+
+    &:checked + .components-checkbox-control__checked {
+      color: var(--alpaca-text-on-accent, #fff);
+      fill: var(--alpaca-text-on-accent, #fff);
+
+      path {
+        fill: var(--alpaca-text-on-accent, #fff);
+      }
+    }
+
+    &:focus-visible {
+      outline: 2px solid
+        color-mix(
+          in srgb,
+          var(--alpaca-accent, var(--wp-admin-theme-color, #3858e9)) 55%,
+          var(--alpaca-ink, #1e1e1e)
+        );
+      outline-offset: 2px;
+    }
 
     &:not(:checked) {
       border-color: transparent;
-      background-color: $color-surface-neutral;
+      background-color: var(--alpaca-surface, $color-surface-neutral);
     }
   }
 
   .alpaca-subissues-block .components-checkbox-control__input-container {
     padding: $space-3xs;
-    border: 1px solid $color-border-control;
-    background: $color-white;
+    border: var(--alpaca-border-width, 1px) solid
+      var(--alpaca-border-muted, $color-border-control);
+    border-radius: $radius-round;
+    background: var(--alpaca-surface, $color-white);
   }
 }
