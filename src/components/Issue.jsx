@@ -619,6 +619,8 @@ const AlpacaIssue = ({
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [editedTitle, setEditedTitle] = useState('');
   const [subissues, setSubissues] = useState([]);
+  const [initializedSubissuesFromDetails, setInitializedSubissuesFromDetails] =
+    useState(null);
   const [commentRefreshKey] = useState(0);
   const [snackbars, setSnackbars] = useState([]);
   const [issueComment, setIssueComment] = useState('');
@@ -908,6 +910,7 @@ const AlpacaIssue = ({
         ? issueDetails.subissues.map((subissue) => normalizeSubissue(subissue))
         : [],
     );
+    setInitializedSubissuesFromDetails(issueDetails);
   }, [
     getAssigneeNamesFromIssue,
     getLabelIdsFromIssue,
@@ -916,7 +919,12 @@ const AlpacaIssue = ({
   ]);
 
   useEffect(() => {
-    if (isCreating || !issueId) {
+    if (
+      isCreating ||
+      !issueId ||
+      !issueDetails?.success ||
+      initializedSubissuesFromDetails !== issueDetails
+    ) {
       return;
     }
 
@@ -934,7 +942,13 @@ const AlpacaIssue = ({
         completed: completedSubissues.length,
       },
     });
-  }, [isCreating, issueId, subissues]);
+  }, [
+    initializedSubissuesFromDetails,
+    isCreating,
+    issueDetails,
+    issueId,
+    subissues,
+  ]);
 
   // Update assignees API call
   const updateAssignees = useCallback(
