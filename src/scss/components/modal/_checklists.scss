@@ -176,14 +176,9 @@
       padding-block: 4px;
       padding-inline: 0;
 
-      &:focus:not([data-pointer-focused]) {
-        outline: 2px solid
-          color-mix(
-            in srgb,
-            var(--alpaca-accent, var(--wp-admin-theme-color, #3858e9)) 55%,
-            var(--alpaca-ink, #1e1e1e)
-          );
-        outline-offset: 1px;
+      &:focus {
+        box-shadow: none;
+        outline: none;
       }
     }
 
