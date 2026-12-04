@@ -90,7 +90,15 @@
     padding-inline-start: $space-4xl;
     padding-inline-end: $space-sm;
 
-    &.is-draft,
+    &.is-draft {
+      grid-template-columns: calc($size-control-sm + $space-sm) minmax(
+          0,
+          1fr
+        ) $size-control-sm;
+      column-gap: $space-sm;
+      min-height: $size-control-lg;
+    }
+
     &.alpaca-subissues-add-row {
       grid-template-columns: calc($size-control-sm + $space-sm) minmax(
           0,
@@ -196,6 +204,20 @@
     align-items: center;
     justify-content: center;
     white-space: nowrap;
+  }
+
+  .alpaca-cancel-button {
+    color: var(
+      --wp-components-color-foreground,
+      var(--wpds-color-foreground-content-neutral, #1e1e1e)
+    );
+  }
+
+  .alpaca-cancel-button:hover,
+  .alpaca-cancel-button:focus-visible,
+  .alpaca-subissues-main.is-draft:hover .alpaca-cancel-button,
+  .alpaca-subissues-main.is-draft:focus-within .alpaca-cancel-button {
+    color: $color-link-dark;
   }
 
   .alpaca-subissues-assignee {

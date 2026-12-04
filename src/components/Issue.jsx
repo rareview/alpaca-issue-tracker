@@ -32,6 +32,7 @@ import StarControl from './StarControl';
 import { useWatchlist } from '../context/WatchlistContext';
 import StatusPill from './StatusPill';
 import CommentForm from './CommentForm';
+import CancelButton from './CancelButton';
 import {
   deleteIssueAttachment,
   uploadIssueAttachment,
@@ -2690,8 +2691,11 @@ const AlpacaIssue = ({
                                     ),
                                   )
                                 }
-                                onBlur={() =>
-                                  handleSubissueTitleSave(subissue.id)
+                                onBlur={
+                                  subissue.isDraft
+                                    ? undefined
+                                    : () =>
+                                        handleSubissueTitleSave(subissue.id)
                                 }
                                 onKeyDown={(event) => {
                                   if (event.key === 'Enter') {
@@ -2704,6 +2708,19 @@ const AlpacaIssue = ({
                                 }}
                                 disabled={isSaveLoading}
                               />
+                              {subissue.isDraft && (
+                                <CancelButton
+                                  label={__(
+                                    'Cancel adding checklist item',
+                                    'alpaca-issue-tracker',
+                                  )}
+                                  onMouseDown={(event) => event.preventDefault()}
+                                  onClick={() =>
+                                    handleSubissueTitleCancel(subissue.id)
+                                  }
+                                  disabled={isSaveLoading}
+                                />
+                              )}
                               {!subissue.isDraft && (
                                 <>
                                   <SubissueAssigneeControl
