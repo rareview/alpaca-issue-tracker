@@ -5,35 +5,84 @@
 */
 .wp-admin {
   .alpaca-subissues {
-    padding: $space-3xs 0;
+    background: var(--alpaca-surface, $color-white);
+    border: var(--alpaca-border-width, 1px) solid
+      var(--alpaca-border-muted, $color-border);
+    border-radius: var(--alpaca-radius-md, $radius-md);
+    padding: 0;
   }
 
   .alpaca-subissues-header {
     display: flex;
     align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: $space-sm $space-2xl;
+  }
+
+  .alpaca-subissues-progress {
+    display: flex;
+    align-items: center;
     gap: $space-sm;
+    color: var(--alpaca-text-muted, $color-text-secondary);
+    font-size: inherit;
+    font-weight: 400;
+    text-transform: none;
+    white-space: nowrap;
+  }
+
+  .alpaca-subissues-progress-bar {
+    display: block;
+    width: 8rem;
+    height: $space-xs;
+    overflow: hidden;
+    border-radius: $radius-pill;
+    background: var(--alpaca-border-muted, $color-surface-neutral);
+  }
+
+  .alpaca-subissues-progress-fill {
+    display: block;
+    height: 100%;
+    border-radius: $radius-pill;
+    background: var(
+      --alpaca-accent,
+      var(--wp-components-color-accent, var(--wp-admin-theme-color, #3858e9))
+    );
+    transition: width 240ms ease-out;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .alpaca-subissues-progress-fill {
+      transition: none;
+    }
   }
 
   .alpaca-subissues-list {
     list-style: none;
-    margin: 0 0 $space-xs 0;
+    margin: 0;
     padding: 0;
     display: flex;
     flex-direction: column;
-    gap: 0;
   }
 
   li.alpaca-subissues-item {
     position: relative;
-    margin-bottom: 0;
+    margin: 0;
+    padding-block: $space-2xs;
+    border-bottom: var(--alpaca-border-width, 1px) solid
+      var(--alpaca-border-muted, $color-border-subtle);
 
     &:last-child {
-      margin-bottom: $space-xs;
+      border-bottom: 0;
     }
 
     &.is-completed .alpaca-subissues-text-control textarea {
       text-decoration: line-through;
       color: $color-text-muted;
+    }
+
+    &.is-draft {
+      border-bottom: 0;
     }
   }
 
@@ -43,6 +92,42 @@
     column-gap: $space-sm;
     align-items: center;
     width: 100%;
+    padding-inline-start: $space-4xl;
+    padding-inline-end: $space-sm;
+
+    &.is-draft {
+      grid-template-columns: calc($size-control-sm + $space-sm) minmax(
+          0,
+          1fr
+        ) $size-control-sm;
+      column-gap: $space-sm;
+      min-height: $size-control-lg;
+    }
+
+    &.alpaca-subissues-add-row {
+      grid-template-columns: calc($size-control-sm + $space-sm) minmax(
+          0,
+          1fr
+        );
+      column-gap: $space-sm;
+      min-height: $size-control-lg;
+    }
+
+    &.is-draft .alpaca-subissues-text-control textarea,
+    &.alpaca-subissues-add-row .alpaca-subissues-text-control textarea {
+      min-height: $size-control-sm;
+      border-color: transparent;
+
+      &:focus {
+        border-color: transparent;
+      }
+
+      &::placeholder {
+        font-size: 13px;
+        color: var(--alpaca-text-muted, #757575);
+        opacity: 1;
+      }
+    }
 
     > .components-base-control {
       margin-bottom: 0;
@@ -76,8 +161,11 @@
 
     textarea {
       width: 100%;
-      border: 1px solid transparent;
+      border: none;
+      border-radius: var(--alpaca-radius-control, $radius-sm);
       box-shadow: none;
+      color: var(--alpaca-ink, $color-text-primary);
+      background: var(--alpaca-surface, $color-white);
       min-height: $size-control-sm;
       line-height: $line-height-base;
       text-align: start;
@@ -85,17 +173,33 @@
       overflow: hidden;
       word-break: normal;
       overflow-wrap: break-word;
-      padding: 0;
+      padding-block: 4px;
+      padding-inline: 0;
 
       &:focus {
-        border-color: $color-border;
+        box-shadow: none;
+        outline: none;
       }
     }
+
+  }
+
+  .alpaca-subissues-add-item {
+    margin: 0;
+    padding-block: $space-2xs;
+  }
+
+  .alpaca-subissues-block .alpaca-subissues-text-control textarea {
+    font-size: $font-size-sm;
+  }
+
+  .alpaca-subissues-main > .components-button,
+  .alpaca-subissues-assignee .components-button {
+    width: $size-control-sm;
+    min-width: $size-control-sm;
   }
 
   .alpaca-subissues-main > .components-button {
-    width: $size-control-sm;
-    min-width: $size-control-sm;
     padding: 0;
     height: $size-control-sm;
     display: inline-flex;
@@ -104,16 +208,28 @@
     white-space: nowrap;
   }
 
+  .alpaca-cancel-button {
+    color: var(
+      --wp-components-color-foreground,
+      var(--wpds-color-foreground-content-neutral, #1e1e1e)
+    );
+  }
+
+  .alpaca-cancel-button:hover,
+  .alpaca-cancel-button:focus-visible,
+  .alpaca-subissues-main.is-draft:hover .alpaca-cancel-button,
+  .alpaca-subissues-main.is-draft:focus-within .alpaca-cancel-button {
+    color: $color-link-dark;
+  }
+
   .alpaca-subissues-assignee {
     display: inline-flex;
     align-items: center;
-    gap: 0;
     justify-content: flex-end;
     white-space: nowrap;
 
     .components-button {
-      width: $size-control-sm;
-      min-width: $size-control-sm;
+      padding: 0;
     }
   }
 
@@ -190,12 +306,83 @@
     mask-image: url('../components/icons/svg/person-plus.svg');
   }
 
-  .alpaca-subissues-block .components-checkbox-control__input[type='checkbox'],
+  .alpaca-subissues-checkbox-placeholder {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    border-radius: $radius-round;
+    border: var(--alpaca-border-width, 1px) solid
+      var(--alpaca-border-muted, $color-border-control);
+    background: var(--alpaca-surface, $color-white);
+  }
+
+  .alpaca-subissues-block .components-checkbox-control__input-container,
+  .alpaca-subissues-checkbox-placeholder {
+    position: relative;
+    inset-block-start: -1px;
+  }
+
+  .alpaca-subissues-checkbox-placeholder,
   .alpaca-subissues-block .components-checkbox-control__input-container {
-    border-radius: $space-3xs;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    width: $size-control-sm;
+    min-width: $size-control-sm;
+    height: $size-control-sm;
+  }
+
+  .alpaca-subissues-block .components-checkbox-control__input[type='checkbox'] {
+    --wp-components-color-accent: var(
+      --alpaca-accent,
+      var(--wp-admin-theme-color, #3858e9)
+    );
+
+    width: $size-icon-lg;
+    min-width: $size-icon-lg;
+    height: $size-icon-lg;
+    margin-inline-end: 0;
+    border-radius: $radius-round;
+
+    &:checked + .components-checkbox-control__checked {
+      color: var(--alpaca-text-on-accent, #fff);
+      fill: var(--alpaca-text-on-accent, #fff);
+
+      path {
+        fill: var(--alpaca-text-on-accent, #fff);
+      }
+    }
+
+    &:focus-visible {
+      outline: 2px solid
+        color-mix(
+          in srgb,
+          var(--alpaca-accent, var(--wp-admin-theme-color, #3858e9)) 55%,
+          var(--alpaca-ink, #1e1e1e)
+        );
+      outline-offset: 2px;
+    }
+
+  }
+
+  .alpaca-subissues-block
+    .alpaca-subissues-item:not(.is-draft)
+    .components-checkbox-control__input[type='checkbox']:not(:checked) {
+    border: 0;
+    background-color: color-mix(
+      in srgb,
+      var(--alpaca-surface, $color-surface-neutral) 94%,
+      var(--alpaca-ink, $color-text-primary) 6%
+    );
   }
 
   .alpaca-subissues-block .components-checkbox-control__input-container {
-    background: $color-surface-neutral;
+    padding: $space-3xs;
+    border: var(--alpaca-border-width, 1px) solid
+      var(--alpaca-border-muted, $color-border-control);
+    border-radius: $radius-round;
+    background: var(--alpaca-surface, $color-white);
   }
 }

@@ -296,7 +296,10 @@ function BoardFilterControl({
             focusOnMount={false}
             animate={false}
           >
-            <div className="alpaca-filter-control-popover-content">
+            <div
+              className="alpaca-filter-control-popover-content"
+              data-alpaca-filter-trigger-width={triggerRef.current.getBoundingClientRect().width}
+            >
               {!hasOptionItems ? (
                 <p className="alpaca-filter-control-empty">
                   {__(
@@ -469,7 +472,10 @@ function BoardFilterControl({
               focusOnMount={false}
               animate={false}
             >
-              <div className="alpaca-filter-control-popover-content">
+              <div
+                className="alpaca-filter-control-popover-content"
+                data-alpaca-filter-trigger-width={deadlineTriggerRef.current.getBoundingClientRect().width}
+              >
                 <section className="alpaca-filter-control-section">
                   <h3 className="alpaca-filter-control-section-title">
                     {__('Deadline state', 'alpaca-issue-tracker')}
