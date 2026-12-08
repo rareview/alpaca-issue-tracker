@@ -44,11 +44,9 @@ const StatusManager = ({
   }, [localStatuses, onStatusesChange]);
 
   const listRef = useRef(null);
-  const [isDragOver, setIsDragOver] = useState(false);
+  const draggedIndex = useRef(null);
   const [draggingIndex, setDraggingIndex] = useState(null);
   const [dragOverIndex, setDragOverIndex] = useState(null);
-  const [dragOverStatus, setDragOverStatus] = useState(null);
-  const [dragSourceIndex, setDragSourceIndex] = useState(null);
 
   // Recalculate term_scores based on order
   // Scores are sequential starting from 0 for the first status
@@ -96,113 +94,52 @@ const StatusManager = ({
     recalculateScores(newStatuses);
   };
 
-  const handleDragOver = (e) => {
-    e.preventDefault();
-    e.dataTransfer.dropEffect = 'move';
-    setIsDragOver(true);
-
-    // throttle dragover processing to avoid jank
-    if (!handleDragOver._last || Date.now() - handleDragOver._last > 50) {
-      handleDragOver._last = Date.now();
-    } else {
-      return;
+  const getDropIndex = (clientY) => {
+    const rows = listRef.current?.querySelectorAll('.status-grid-row');
+    if (!rows) return localStatuses.length;
+    for (let index = 0; index < rows.length; index++) {
+      const rect = rows[index].getBoundingClientRect();
+      if (clientY < rect.top + rect.height / 2) return index;
     }
+    return rows.length;
+  };
 
-    // Read payload from dataTransfer or fallback global state
-    let parsed = null;
-    try {
-      const raw =
-        e.dataTransfer.getData('application/json') ||
-        e.dataTransfer.getData('text/plain');
-      if (raw) parsed = JSON.parse(raw);
-    } catch (err) {
-      parsed = null;
-    }
+  const handleDragOver = (event) => {
+    if (draggedIndex.current === null) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+    setDragOverIndex(getDropIndex(event.clientY));
+  };
 
-    if (!parsed && typeof window !== 'undefined') {
-      parsed = window.__alpacaDragState || null;
-    }
-
-    if (parsed && typeof parsed.sourceIndex === 'number') {
-      const dest = getDropIndex(e);
-      setDragOverIndex(dest);
-      // include status data if present
-      setDragOverStatus(
-        parsed.status || localStatuses[parsed.sourceIndex] || null,
-      );
-      setDragSourceIndex(parsed.sourceIndex);
-    } else {
+  const handleDragLeave = (event) => {
+    if (!listRef.current?.contains(event.relatedTarget)) {
       setDragOverIndex(null);
-      setDragOverStatus(null);
-      setDragSourceIndex(null);
     }
   };
 
-  const handleDragLeave = (e) => {
-    if (listRef.current && !listRef.current.contains(e.relatedTarget)) {
-      setIsDragOver(false);
-    }
-  };
-
-  const getDropIndex = (e) => {
-    const el = listRef.current;
-    if (!el) return localStatuses.length - 1;
-    const children = Array.from(
-      el.querySelectorAll('.alpaca-settings-list-row'),
-    );
-    for (let i = 0; i < children.length; i++) {
-      const rect = children[i].getBoundingClientRect();
-      if (e.clientY < rect.top + rect.height / 2) return i;
-    }
-    return children.length - 1;
-  };
-
-  const handleDrop = (e) => {
-    e.preventDefault();
-    setIsDragOver(false);
-    // prefer dataTransfer payload, fallback to global state
-    let parsed = null;
-    try {
-      const raw =
-        e.dataTransfer.getData('application/json') ||
-        e.dataTransfer.getData('text/plain');
-      if (raw) parsed = JSON.parse(raw);
-    } catch (err) {
-      parsed = null;
-    }
-    if (!parsed && typeof window !== 'undefined')
-      parsed = window.__alpacaDragState || null;
-
-    const sourceIndex =
-      parsed && typeof parsed.sourceIndex === 'number'
-        ? parsed.sourceIndex
-        : null;
-    const destIndex = getDropIndex(e);
-    if (sourceIndex !== null) {
-      // clear any preview state first
-      setDragOverIndex(null);
-      setDragOverStatus(null);
-      handleReorder(sourceIndex, destIndex);
-    }
+  const handleRowDragEnd = () => {
+    draggedIndex.current = null;
     setDraggingIndex(null);
-    setDragSourceIndex(null);
+    setDragOverIndex(null);
+  };
+
+  const handleDrop = (event) => {
+    const sourceIndex = draggedIndex.current;
+    if (sourceIndex === null) return;
+    event.preventDefault();
+    const dropIndex = getDropIndex(event.clientY);
+    // Removing the source shifts insertion points below it back one position.
+    const destination = dropIndex > sourceIndex ? dropIndex - 1 : dropIndex;
+    handleRowDragEnd();
+    handleReorder(sourceIndex, destination);
   };
 
   const handleRowDragStart = (e, index) => {
+    e.stopPropagation();
+    draggedIndex.current = index;
     setDraggingIndex(index);
-    const payload = { sourceIndex: index, status: localStatuses[index] };
-    try {
-      e.dataTransfer.setData('application/json', JSON.stringify(payload));
-    } catch (err) {
-      // ignore
-    }
-
-    // Fallback global drag state for dragover handlers
-    try {
-      window.__alpacaDragState = payload;
-    } catch (err) {
-      // ignore
-    }
+    e.dataTransfer.setData('text/plain', localStatuses[index].name);
+    e.dataTransfer.effectAllowed = 'move';
 
     // Use a compact custom drag image that does not inherit UI component padding.
     const rowEl =
@@ -265,15 +202,6 @@ const StatusManager = ({
           // ignore
         }
       }, 0);
-    }
-  };
-
-  const handleRowDragEnd = () => {
-    setDraggingIndex(null);
-    try {
-      delete window.__alpacaDragState;
-    } catch (err) {
-      // ignore
     }
   };
 
@@ -473,110 +401,24 @@ const StatusManager = ({
           {/* Draggable grid body (native HTML5 drag/drop) */}
           <SettingsListBody
             bodyRef={listRef}
-            className={`status-grid-body ${isDragOver ? 'dragging-over' : ''}`}
+            className="status-grid-body"
             onDragOver={handleDragOver}
             onDragLeave={handleDragLeave}
             onDrop={handleDrop}
           >
-            {(() => {
-              if (dragOverStatus) {
-                // build preview list: remove source index and insert placeholder at dragOverIndex
-                let srcIndex = null;
-                if (typeof dragSourceIndex === 'number') {
-                  srcIndex = dragSourceIndex;
-                } else if (typeof draggingIndex === 'number') {
-                  srcIndex = draggingIndex;
-                }
-                const preview = [...localStatuses];
-                if (srcIndex !== null) preview.splice(srcIndex, 1);
-                const insertAt = Math.max(
-                  0,
-                  Math.min(
-                    preview.length,
-                    dragOverIndex === null ||
-                      typeof dragOverIndex === 'undefined'
-                      ? preview.length
-                      : dragOverIndex,
-                  ),
-                );
-
-                return (
-                  <>
-                    {preview.slice(0, insertAt).map((status, i) => {
-                      const idx = i >= srcIndex ? i + 1 : i;
-                      const dh = {
-                        draggable: true,
-                        onDragStart: (e) => handleRowDragStart(e, idx),
-                        onDragEnd: handleRowDragEnd,
-                      };
-
-                      return (
-                        <StatusRow
-                          key={status.key || status.term_id.toString()}
-                          ref={null}
-                          status={status}
-                          onRename={handleRename}
-                          onDelete={handleDelete}
-                          onCreate={handleCreateStatus}
-                          onCancel={handleCancelNewStatus}
-                          isNew={status.isNew}
-                          isSaving={creatingStatusKey === status.key}
-                          isDragging={false}
-                          dragHandleProps={dh}
-                          draggable={!status.isNew}
-                          onDragStart={(e) => handleRowDragStart(e, idx)}
-                          onDragEnd={handleRowDragEnd}
-                        />
-                      );
-                    })}
-
-                    <SettingsListRow
-                      className="status-grid-row placeholder"
-                      key="status-placeholder"
-                    >
-                      <SettingsListNameCell className="status-grid-cell">
-                        <div className="status-row-content alpaca-flex-align">
-                          <div className="drag-handle alpaca-flex-align" />
-                          <Button isTertiary className="placeholder-label">
-                            {dragOverStatus.name}
-                          </Button>
-                        </div>
-                      </SettingsListNameCell>
-                      <SettingsListActionsCell className="status-grid-cell actions-cell" />
-                    </SettingsListRow>
-
-                    {preview.slice(insertAt).map((status, i) => {
-                      const idx = insertAt + i;
-                      const dh = {
-                        draggable: true,
-                        onDragStart: (e) => handleRowDragStart(e, idx),
-                        onDragEnd: handleRowDragEnd,
-                      };
-
-                      return (
-                        <StatusRow
-                          key={status.key || status.term_id.toString()}
-                          ref={null}
-                          status={status}
-                          onRename={handleRename}
-                          onDelete={handleDelete}
-                          onCreate={handleCreateStatus}
-                          onCancel={handleCancelNewStatus}
-                          isNew={status.isNew}
-                          isSaving={creatingStatusKey === status.key}
-                          isDragging={false}
-                          dragHandleProps={dh}
-                          draggable={!status.isNew}
-                          onDragStart={(e) => handleRowDragStart(e, idx)}
-                          onDragEnd={handleRowDragEnd}
-                        />
-                      );
-                    })}
-                  </>
-                );
+            {/* Keep the source row mounted so native dragging survives the preview. */}
+            {localStatuses.map((status, index) => {
+              let dropPosition;
+              if (dragOverIndex === index) {
+                dropPosition = 'before';
+              } else if (
+                index === localStatuses.length - 1 &&
+                dragOverIndex === localStatuses.length
+              ) {
+                dropPosition = 'after';
               }
 
-              return localStatuses.map((status, index) => (
+              return (
                 <StatusRow
                   key={status.key || status.term_id.toString()}
                   ref={null}
@@ -588,17 +430,18 @@ const StatusManager = ({
                   isNew={status.isNew}
                   isSaving={creatingStatusKey === status.key}
                   isDragging={draggingIndex === index}
+                  dropPosition={dropPosition}
                   dragHandleProps={{
                     draggable: true,
-                    onDragStart: (e) => handleRowDragStart(e, index),
+                    onDragStart: (event) => handleRowDragStart(event, index),
                     onDragEnd: handleRowDragEnd,
                   }}
                   draggable={!status.isNew}
-                  onDragStart={(e) => handleRowDragStart(e, index)}
+                  onDragStart={(event) => handleRowDragStart(event, index)}
                   onDragEnd={handleRowDragEnd}
                 />
-              ));
-            })()}
+              );
+            })}
           </SettingsListBody>
         </SettingsList>
 
@@ -651,6 +494,7 @@ const StatusRow = wp.element.forwardRef(
       isNew,
       isSaving,
       isDragging,
+      dropPosition,
       dragHandleProps,
       ...props
     },
@@ -660,6 +504,10 @@ const StatusRow = wp.element.forwardRef(
     const submittedRef = useRef(false);
     const newNameInputRef = useRef(null);
     const handleProps = dragHandleProps || {};
+    const rowClasses = ['status-grid-row'];
+    if (isDragging) rowClasses.push('is-dragging');
+    if (dropPosition) rowClasses.push(`is-drop-${dropPosition}`);
+    const rowClassName = rowClasses.join(' ');
 
     useEffect(() => {
       if (isNew && newNameInputRef.current) {
@@ -695,7 +543,7 @@ const StatusRow = wp.element.forwardRef(
         <SettingsListEditableRow
           ref={ref}
           {...props}
-          className={`status-grid-row ${isDragging ? 'is-dragging' : ''}`}
+          className={rowClassName}
           style={{ opacity: isDragging ? 0.35 : 1 }}
           value={status.name}
           onSave={(newStatusName) => onRename(status.term_id, newStatusName)}
@@ -722,7 +570,7 @@ const StatusRow = wp.element.forwardRef(
       <SettingsListRow
         ref={ref}
         {...props}
-        className={`status-grid-row ${isDragging ? 'is-dragging' : ''}`}
+        className={rowClassName}
         style={{ opacity: isDragging ? 0.35 : 1 }}
       >
         <SettingsListNameCell className="status-grid-cell">
@@ -765,6 +613,7 @@ StatusRow.propTypes = {
   isNew: PropTypes.bool,
   isSaving: PropTypes.bool,
   isDragging: PropTypes.bool,
+  dropPosition: PropTypes.oneOf(['before', 'after']),
   dragHandleProps: PropTypes.object,
 };
 
