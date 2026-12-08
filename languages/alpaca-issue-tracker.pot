@@ -2997,6 +2997,10 @@ msgstr ""
 msgid "Add"
 msgstr ""
 
+#: src/components/Issue.jsx:2725
+msgid "Add item"
+msgstr ""
+
 #: src/components/Issue.jsx:2526
 msgid "Enter title…"
 msgstr ""
