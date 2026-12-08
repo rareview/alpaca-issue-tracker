@@ -634,6 +634,7 @@ const AlpacaIssue = ({
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [editedTitle, setEditedTitle] = useState('');
   const [subissues, setSubissues] = useState([]);
+  const [initializedChecklist, setInitializedChecklist] = useState(null);
   const [isChecklistExpanded, setIsChecklistExpanded] = useState(false);
   const [commentRefreshKey] = useState(0);
   const [snackbars, setSnackbars] = useState([]);
@@ -941,10 +942,21 @@ const AlpacaIssue = ({
         ? loadedSubissues.map(normalizeSubissue)
         : [],
     );
+    setInitializedChecklist({
+      issueId: loadedIssueId,
+      source: loadedSubissues,
+    });
   }, [isCreating, loadedIssueId, loadedSubissues]);
 
+  // Keep the board's count until the current checklist is initialized.
   useEffect(() => {
-    if (isCreating || !issueId) {
+    if (
+      isCreating ||
+      !loadedIssueId ||
+      String(loadedIssueId) !== String(issueId) ||
+      initializedChecklist?.issueId !== loadedIssueId ||
+      initializedChecklist.source !== loadedSubissues
+    ) {
       return;
     }
 
@@ -962,7 +974,14 @@ const AlpacaIssue = ({
         completed: completedSubissues.length,
       },
     });
-  }, [isCreating, issueId, subissues]);
+  }, [
+    initializedChecklist,
+    isCreating,
+    issueId,
+    loadedIssueId,
+    loadedSubissues,
+    subissues,
+  ]);
 
   // Update assignees API call
   const updateAssignees = useCallback(
