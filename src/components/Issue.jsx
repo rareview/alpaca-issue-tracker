@@ -2332,8 +2332,7 @@ const AlpacaIssue = ({
   const checklistItems = subissues.filter(
     (subissue) => !subissue?.isDraft && subissue?.id,
   );
-  const showChecklist =
-    checklistItems.length > 0 || isChecklistExpanded;
+  const showChecklist = subissues.length > 0 || isChecklistExpanded;
   const checklistProgress = {
     total: checklistItems.length,
     completed: checklistItems.filter((subissue) => subissue?.isCompleted)
