@@ -8,11 +8,12 @@ const script = path.join(__dirname, '..', 'scripts', 'playground-test.js');
 /**
  * Run the Playground command without launching browser checks.
  *
- * @param {string[]} args Command-line arguments.
+ * @param {string[]} args          Command-line arguments.
+ * @param {string[]} [nodeOptions] Options passed to Node before the script.
  * @return {import('node:child_process').SpawnSyncReturns<string>} Command result.
  */
-function runPlaygroundTest(args) {
-  return spawnSync(process.execPath, [script, ...args], {
+function runPlaygroundTest(args, nodeOptions = []) {
+  return spawnSync(process.execPath, [...nodeOptions, script, ...args], {
     encoding: 'utf8',
     env: { ...process.env, CI: '1' },
   });
@@ -56,4 +57,96 @@ test('rejects a branch option for other sources', () => {
       /--branch can only be used with --source=github/,
     );
   }
+});
+
+test('does not look up available betas for a stable-only run', async () => {
+  const {
+    resolveWordPressTargets,
+  } = require('../scripts/playground-wordpress-targets');
+  const result = await resolveWordPressTargets('stable', () => {
+    throw new Error('Stable-only runs should not query for a beta');
+  });
+
+  assert.deepEqual(result, { targets: ['stable'], skippedBeta: false });
+});
+
+test('keeps the beta and stable targets when an RC is offered', async () => {
+  const {
+    resolveWordPressTargets,
+  } = require('../scripts/playground-wordpress-targets');
+  const response = new Response(
+    JSON.stringify({
+      offers: [{ response: 'autoupdate', version: '7.2-RC6' }],
+    }),
+  );
+
+  assert.deepEqual(
+    await resolveWordPressTargets('both', async () => response),
+    {
+      targets: ['beta', 'stable'],
+      skippedBeta: false,
+    },
+  );
+});
+
+test('falls back to stable only when no beta or RC is offered', async () => {
+  const {
+    resolveWordPressTargets,
+  } = require('../scripts/playground-wordpress-targets');
+  const getOffers = async () =>
+    new Response(
+      JSON.stringify({
+        offers: [
+          { response: 'autoupdate', version: '7.1.5' },
+          { response: 'development', version: '7.2-beta1' },
+        ],
+      }),
+    );
+
+  assert.deepEqual(await resolveWordPressTargets('both', getOffers), {
+    targets: ['stable'],
+    skippedBeta: true,
+  });
+  await assert.rejects(
+    resolveWordPressTargets('beta', getOffers),
+    /No WordPress beta or release candidate.*--wp=stable/,
+  );
+});
+
+test('does not mistake a failed version lookup for a missing beta', async () => {
+  const {
+    resolveWordPressTargets,
+  } = require('../scripts/playground-wordpress-targets');
+
+  await assert.rejects(
+    resolveWordPressTargets(
+      'both',
+      async () => new Response(null, { status: 503 }),
+    ),
+    /version API returned HTTP 503/,
+  );
+  await assert.rejects(
+    resolveWordPressTargets('both', async () => new Response('{}')),
+    /version API did not return release offers/,
+  );
+});
+
+test('the launcher reports the skipped beta and prepares only stable', () => {
+  const fakeVersionApi = `
+    globalThis.fetch = async (resource) => {
+      if (new URL(resource).pathname === '/core/version-check/1.7/') {
+        return Response.json({ offers: [{ response: 'autoupdate', version: '7.1.5' }] });
+      }
+      throw new Error('Test stopped before downloading the plugin ZIP');
+    };
+  `;
+  const result = runPlaygroundTest(
+    ['--source=release', '--wp=both'],
+    ['--import', 'data:text/javascript,' + encodeURIComponent(fakeVersionApi)],
+  );
+
+  assert.equal(result.status, 1);
+  assert.match(result.stdout, /WordPress: latest stable\n/);
+  assert.match(result.stdout, /Skipped beta:/);
+  assert.match(result.stderr, /Test stopped before downloading the plugin ZIP/);
 });

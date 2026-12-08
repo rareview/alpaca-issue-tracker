@@ -32,7 +32,7 @@
     "lint:js": "eslint src scripts tests/e2e playwright.config.mjs --ext .jsx,.js,.mjs",
     "lint:styles": "stylelint src/**/*.scss",
     "lint:php": "vendor/bin/phpcs --ignore=src/*",
-    "lint:md": "prettier --check 'skills/**/*.md' 'README.md' 'AGENTS.md' 'CONTRIBUTING.md' 'SECURITY.md' 'playground/**/*.md' '!playground/.generated/**/*.md'",
+    "lint:md": "prettier --check --end-of-line auto 'skills/**/*.md' 'README.md' 'AGENTS.md' 'CONTRIBUTING.md' 'SECURITY.md' 'playground/**/*.md' '!playground/.generated/**/*.md'",
     "format": "npm run format:js && npm run format:php && npm run format:md",
     "format:js": "prettier --write 'src/**/*.{jsx,js,scss}' 'scripts/**/*.js' 'tests/e2e/**/*.mjs' 'playwright.config.mjs'",
     "format:php": "vendor/bin/phpcbf --ignore=src/*",

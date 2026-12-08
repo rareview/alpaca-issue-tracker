@@ -5,6 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { stdin, stdout, stderr } = require('node:process');
+const { resolveWordPressTargets } = require('./playground-wordpress-targets');
 
 const rootDir = path.resolve(__dirname, '..');
 const generatedRoot = path.join(rootDir, 'playground', '.generated');
@@ -495,8 +496,8 @@ async function main() {
       return;
     }
 
-    const wordpressTargets =
-      wpSelection === 'both' ? ['beta', 'stable'] : [wpSelection];
+    const { targets: wordpressTargets, skippedBeta } =
+      await resolveWordPressTargets(wpSelection);
     let sourceLabel = 'Latest public WordPress.org release';
     if (source === 'current') {
       sourceLabel = 'Current local codebase';
@@ -506,10 +507,17 @@ async function main() {
     const wordpressLabel = wordpressTargets
       .map((target) => (target === 'stable' ? 'latest stable' : target))
       .join(' and ');
+    const targetNotes = [];
+    if (skippedBeta) {
+      targetNotes.push(
+        'Skipped beta: WordPress does not currently offer a beta or release candidate.',
+      );
+    }
     const planLines = [
       `Plugin: ${sourceLabel}`,
       `WordPress: ${wordpressLabel}`,
       `Browser: ${browserMode === 'headed' ? 'visible' : 'headless'}`,
+      ...targetNotes,
     ];
     if (extensionModules.length > 0) {
       planLines.push(
@@ -629,6 +637,7 @@ async function main() {
         `Alpaca: ${sourceLabel} (version ${pluginVersion})`,
         `WordPress: ${wordpressLabel}`,
         `Browser: ${browserMode === 'headed' ? 'visible' : 'headless'}`,
+        ...targetNotes,
         ...extensionModules.map(
           (modulePath) => `Extension checks: ${path.basename(modulePath)}`,
         ),
