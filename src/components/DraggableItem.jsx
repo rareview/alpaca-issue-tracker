@@ -83,8 +83,7 @@ const DraggableItem = forwardRef(
           clone.style.boxSizing = 'border-box';
           clone.classList.add('alpaca-drag-clone');
 
-          // Detached drag images lose board-scoped mobile layout selectors,
-          // so preserve the resolved card height inline for narrow screens.
+          // Preserve the resolved card height inline for narrow screens.
           if (cloneInnerCard instanceof HTMLElement) {
             cloneInnerCard.style.width = '100%';
             cloneInnerCard.style.height = '100%';
@@ -114,7 +113,9 @@ const DraggableItem = forwardRef(
           clone.style.margin = '0';
 
           wrapper.appendChild(clone);
-          document.body.appendChild(wrapper);
+          const dragImageParent =
+            document.getElementById('project-board') || document.body;
+          dragImageParent.appendChild(wrapper);
 
           // 6. Set the drag image
           e.dataTransfer.setDragImage(
@@ -125,8 +126,8 @@ const DraggableItem = forwardRef(
 
           // 7. Cleanup
           setTimeout(() => {
-            if (document.body.contains(wrapper)) {
-              document.body.removeChild(wrapper);
+            if (wrapper.parentNode) {
+              wrapper.parentNode.removeChild(wrapper);
             }
           }, 0);
         }
