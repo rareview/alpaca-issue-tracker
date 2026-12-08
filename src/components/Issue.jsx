@@ -903,17 +903,28 @@ const AlpacaIssue = ({
     setAssignees(getAssigneeNamesFromIssue(issueDetails));
     setSelectedLabelIds(getLabelIdsFromIssue(issueDetails));
     setEditedTitle(decodeEntities(issueDetails.post_data.post_content));
-    setSubissues(
-      Array.isArray(issueDetails.subissues)
-        ? issueDetails.subissues.map((subissue) => normalizeSubissue(subissue))
-        : [],
-    );
   }, [
     getAssigneeNamesFromIssue,
     getLabelIdsFromIssue,
     isCreating,
     issueDetails,
   ]);
+
+  const loadedIssueId = issueDetails?.success ? issueDetails.post_id : null;
+  const loadedSubissues = issueDetails?.subissues;
+
+  // Refresh the checklist from the server payload, not from local issue edits.
+  useEffect(() => {
+    if (isCreating || !loadedIssueId) {
+      return;
+    }
+
+    setSubissues(
+      Array.isArray(loadedSubissues)
+        ? loadedSubissues.map(normalizeSubissue)
+        : [],
+    );
+  }, [isCreating, loadedIssueId, loadedSubissues]);
 
   useEffect(() => {
     if (isCreating || !issueId) {
@@ -2151,16 +2162,6 @@ const AlpacaIssue = ({
       try {
         await deleteIssue(subissue.id);
         setSubissues((prev) => prev.filter((item) => item.id !== subissueId));
-        setIssueDetails((prev) => {
-          if (!Array.isArray(prev?.subissues)) {
-            return prev;
-          }
-
-          return {
-            ...prev,
-            subissues: prev.subissues.filter((item) => item.id !== subissueId),
-          };
-        });
         wp.hooks.doAction('alpaca.subissueDeleted', issueDetails, subissue);
       } catch (err) {
         // eslint-disable-next-line no-console
@@ -2173,14 +2174,7 @@ const AlpacaIssue = ({
         setLoading(`subissue-delete-${subissueId}`, false);
       }
     },
-    [
-      canDeleteIssues,
-      issueDetails,
-      setIssueDetails,
-      setLoading,
-      showNotification,
-      subissues,
-    ],
+    [canDeleteIssues, issueDetails, setLoading, showNotification, subissues],
   );
 
   // Memoized stable props
