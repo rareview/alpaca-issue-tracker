@@ -903,17 +903,28 @@ const AlpacaIssue = ({
     setAssignees(getAssigneeNamesFromIssue(issueDetails));
     setSelectedLabelIds(getLabelIdsFromIssue(issueDetails));
     setEditedTitle(decodeEntities(issueDetails.post_data.post_content));
-    setSubissues(
-      Array.isArray(issueDetails.subissues)
-        ? issueDetails.subissues.map((subissue) => normalizeSubissue(subissue))
-        : [],
-    );
   }, [
     getAssigneeNamesFromIssue,
     getLabelIdsFromIssue,
     isCreating,
     issueDetails,
   ]);
+
+  const loadedIssueId = issueDetails?.success ? issueDetails.post_id : null;
+  const loadedSubissues = issueDetails?.subissues;
+
+  // Refresh the checklist from the server payload, not from local issue edits.
+  useEffect(() => {
+    if (isCreating || !loadedIssueId) {
+      return;
+    }
+
+    setSubissues(
+      Array.isArray(loadedSubissues)
+        ? loadedSubissues.map(normalizeSubissue)
+        : [],
+    );
+  }, [isCreating, loadedIssueId, loadedSubissues]);
 
   useEffect(() => {
     if (isCreating || !issueId) {
