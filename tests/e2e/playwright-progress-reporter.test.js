@@ -168,3 +168,86 @@ test('prints failed checks in a table and saves verbose details', () => {
     fs.rmSync(failureLogDirectory, { recursive: true, force: true });
   }
 });
+
+test('reports Playwright discovery errors when no tests complete', () => {
+  const reporter = new PlaygroundProgressReporter();
+  const output = [];
+  const failureLogDirectory = fs.mkdtempSync(
+    path.join(os.tmpdir(), 'playground-reporter-test-'),
+  );
+  const message =
+    'Playground extension module /tmp/invalid.mjs must export registerChecks({ check, expect }).';
+  const stack = `Error: ${message}\n    at playground.spec.mjs:111:11`;
+  const result = { status: 'failed' };
+
+  try {
+    reporter.isInteractive = false;
+    reporter.writeLine = (line) => output.push(line);
+    reporter.failureLogDirectory = failureLogDirectory;
+    reporter.onError?.({ message, stack });
+    reporter.onError?.({ value: 'No tests found' });
+    reporter.onBegin({}, { allTests: () => [] });
+
+    assert.equal(reporter.onEnd(result), undefined);
+    assert.equal(result.status, 'failed');
+
+    const consoleReport = output.join('\n');
+    assert.match(
+      consoleReport,
+      /0\/0 labelled expectations; no tests completed \(failed\)/,
+    );
+    assert.match(consoleReport, /Playwright errors:/);
+    assert.ok(consoleReport.includes(message));
+    assert.match(consoleReport, /No tests found/);
+    assert.match(
+      consoleReport,
+      /Detailed error report: .*playground-test-.*\.txt/,
+    );
+    assert.doesNotMatch(consoleReport, /Failed checks:/);
+
+    const [reportName] = fs.readdirSync(failureLogDirectory);
+    const report = fs.readFileSync(
+      path.join(failureLogDirectory, reportName),
+      'utf8',
+    );
+    assert.match(report, /Suite status: failed/);
+    assert.match(report, /Playwright errors:/);
+    assert.ok(report.includes(stack));
+    assert.match(report, /No tests found/);
+  } finally {
+    fs.rmSync(failureLogDirectory, { recursive: true, force: true });
+  }
+});
+
+test('reports a blocked check as skipped rather than passed', () => {
+  const reporter = new PlaygroundProgressReporter();
+  const output = [];
+  reporter.isInteractive = false;
+  reporter.writeLine = (line) => output.push(line);
+  reporter.onBegin(
+    {},
+    {
+      allTests: () => [
+        {
+          annotations: [
+            { type: 'playground-progress-total', description: '1' },
+          ],
+        },
+      ],
+    },
+  );
+  reporter.onStepEnd(
+    {},
+    {},
+    {
+      category: 'test.step',
+      title: 'Rename [blocked by: Create]',
+      annotations: [{ type: 'skip' }],
+    },
+  );
+  reporter.onEnd({ status: 'failed' });
+
+  assert.match(output.join('\n'), /SKIP .*Rename \[blocked by: Create\]/);
+  assert.match(output.join('\n'), /1\/1 labelled expectations; 1 blocked;/);
+  assert.doesNotMatch(output.join('\n'), /PASS/);
+});

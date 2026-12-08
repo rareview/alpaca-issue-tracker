@@ -3,6 +3,7 @@ const path = require('node:path');
 
 const progressAnnotation = 'playground-progress-total';
 const failureLinePattern = /^- (.*): (.+)$/;
+const noErrorDetails = 'No error details were provided by Playwright.';
 
 function formatDuration(duration) {
   const totalSeconds = Math.floor(duration / 1000);
@@ -18,8 +19,10 @@ class PlaygroundProgressReporter {
     this.hasColor = this.isInteractive && process.env.NO_COLOR === undefined;
     this.totalChecks = 0;
     this.completedChecks = 0;
+    this.blockedChecks = 0;
     this.tests = [];
     this.results = [];
+    this.runErrors = [];
     this.suiteStartedAt = 0;
     this.activeTest = null;
     this.activeLabel = '';
@@ -86,6 +89,10 @@ class PlaygroundProgressReporter {
     this.completedChecks += 1;
     this.activeLabel = step.title;
     this.activeState = step.error ? 'failed' : 'passed';
+    if (step.annotations?.some(({ type }) => type === 'skip')) {
+      this.blockedChecks += 1;
+      this.activeState = 'blocked';
+    }
     this.render(this.activeLabel, this.activeState);
   }
 
@@ -93,6 +100,10 @@ class PlaygroundProgressReporter {
     this.results.push({ test, result });
     this.stopElapsedTimer();
     this.activeTest = null;
+  }
+
+  onError(error) {
+    this.runErrors.push(error);
   }
 
   onEnd(result) {
@@ -110,6 +121,7 @@ class PlaygroundProgressReporter {
       .join(', ');
     const summary =
       `Browser checks finished: ${this.completedChecks}/${this.totalChecks} labelled expectations; ` +
+      (this.blockedChecks ? `${this.blockedChecks} blocked; ` : '') +
       `${testSummary || 'no tests completed'} (${result.status}) in ` +
       `${formatDuration(Date.now() - this.suiteStartedAt)}.`;
 
@@ -127,11 +139,24 @@ class PlaygroundProgressReporter {
       const failures = failedResults.flatMap(({ test, result: testResult }) =>
         this.getFailures(test, testResult),
       );
-      const reportPath = this.writeFailureReport(result, failedResults);
 
       this.writeLine('');
       this.writeLine('Failed checks:');
       this.writeFailureTable(failures);
+    }
+
+    if (this.runErrors.length > 0) {
+      this.writeLine('');
+      this.writeLine('Playwright errors:');
+      for (const error of this.runErrors) {
+        const message =
+          error.message || error.value || error.stack || noErrorDetails;
+        this.writeLine(`  ${message.trim().split(/\r?\n/, 1)[0]}`);
+      }
+    }
+
+    if (failedResults.length > 0 || this.runErrors.length > 0) {
+      const reportPath = this.writeFailureReport(result, failedResults);
       this.writeLine(
         `Detailed error report: ${path.relative(
           path.join(__dirname, '..'),
@@ -238,6 +263,14 @@ class PlaygroundProgressReporter {
       `Suite status: ${result.status}`,
     ];
 
+    if (this.runErrors.length > 0) {
+      const errors = this.runErrors.map(
+        (error) =>
+          error.stack || error.message || error.value || noErrorDetails,
+      );
+      sections.push(`Playwright errors:\n${errors.join('\n\n')}`);
+    }
+
     for (const { test, result: testResult } of failedResults) {
       const errors = (testResult.errors || [])
         .map((error) => error.stack || error.message || String(error))
@@ -248,7 +281,7 @@ class PlaygroundProgressReporter {
           `Test: ${test.titlePath().join(' > ')}`,
           `Status: ${testResult.status}`,
           'Errors:',
-          errors || 'No error details were provided by Playwright.',
+          errors || noErrorDetails,
         ].join('\n'),
       );
     }
@@ -309,7 +342,8 @@ class PlaygroundProgressReporter {
         return;
       }
 
-      const marker = state === 'passed' ? 'PASS' : 'FAIL';
+      const markers = { passed: 'PASS', failed: 'FAIL', blocked: 'SKIP' };
+      const marker = markers[state];
       this.writeLine(
         `${marker} [${this.completedChecks}/${this.totalChecks}] ${elapsedLabel} ${label}`,
       );
@@ -338,6 +372,8 @@ class PlaygroundProgressReporter {
       colorCode = '32';
     } else if (state === 'failed') {
       colorCode = '31';
+    } else if (state === 'blocked') {
+      colorCode = '33';
     }
     const line = `${this.color(`[${bar}]`, colorCode)} ${progressLabel} ${elapsedLabel} ${this.color(visibleLabel, colorCode)}`;
 
