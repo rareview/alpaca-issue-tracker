@@ -1,6 +1,10 @@
 import { expect, test } from '@playwright/test';
 import { runCLI } from '@wp-playground/cli';
 import { pathToFileURL } from 'node:url';
+import {
+  findNewInboxNotification,
+  runPlaygroundChecks,
+} from './playground-checks.mjs';
 
 const pluginPath = process.env.ALPACA_E2E_PLUGIN_PATH;
 const fixturePath = process.env.ALPACA_E2E_FIXTURE_PATH;
@@ -43,8 +47,52 @@ async function closeIssue(page) {
   await expect(dialog).toHaveCount(0);
 }
 
-async function refreshRecipientInbox(page) {
-  await page.reload();
+async function createChecklistItem(page, title) {
+  const dialog = await openFixtureIssue(page);
+  const isCreateRequest = (request) =>
+    request.method() === 'POST' &&
+    /\/alpaca\/v1\/subissues(?:\?|$)/.test(request.url());
+  const requests = [];
+  const trackCreate = (request) => {
+    if (isCreateRequest(request)) {
+      requests.push(request);
+    }
+  };
+  page.on('request', trackCreate);
+
+  try {
+    await dialog.locator('.alpaca-subissues-add-button').click();
+    const titleInput = dialog
+      .locator('.alpaca-subissues-text-control textarea')
+      .last();
+    await titleInput.fill(title);
+    const [response] = await Promise.all([
+      page.waitForResponse((result) => isCreateRequest(result.request())),
+      titleInput.press('Enter'),
+    ]);
+    expect(response.ok()).toBe(true);
+    await expect(
+      dialog.locator('.alpaca-subissues-item').filter({ hasText: title }),
+    ).toHaveCount(1);
+    await closeIssue(page);
+
+    const reopenedDialog = await openFixtureIssue(page);
+    await expect(
+      reopenedDialog
+        .locator('.alpaca-subissues-item')
+        .filter({ hasText: title }),
+    ).toHaveCount(1);
+    await closeIssue(page);
+  } finally {
+    page.off('request', trackCreate);
+    expect(
+      requests.length,
+      `Checklist create POST count for "${title}"`,
+    ).toBeLessThanOrEqual(1);
+  }
+}
+
+async function openRecipientInbox(page) {
   await page.getByRole('button', { name: /Inbox/ }).click();
   const allFilter = page.getByRole('radio', { name: 'All', exact: true });
   await expect(allFilter).toBeEnabled();
@@ -52,18 +100,56 @@ async function refreshRecipientInbox(page) {
   return page.locator('article.alpaca-inbox-entry');
 }
 
-async function expectNewIssueNotification(state) {
-  const previousCount = state.issueNotificationCount;
-  const entries = await refreshRecipientInbox(state.recipientPage);
-  const issueEntries = entries.filter({ hasText: fixtureTitle });
+async function readRecipientInbox(page) {
+  const { items } = await page.evaluate(() =>
+    window.wp.apiFetch({
+      path: '/alpaca/v1/notification-inbox?filter=all&per_page=50',
+      cache: 'no-store',
+    }),
+  );
+  return items;
+}
 
+async function expectNewIssueNotification(state, baselineId, event) {
+  const { fixtureIssueId, recipientPage } = state;
+  const expected = {
+    ...event,
+    issueId: fixtureIssueId,
+    issueTitle: fixtureTitle,
+  };
   await expect
-    .poll(async () => issueEntries.count())
-    .toBeGreaterThan(previousCount);
-  state.issueNotificationCount = await issueEntries.count();
-  await state.recipientPage
-    .getByRole('button', { name: 'Close inbox' })
-    .click();
+    .poll(
+      async () =>
+        findNewInboxNotification(
+          await readRecipientInbox(recipientPage),
+          baselineId,
+          expected,
+        )?.id ?? 0,
+      {
+        message: `Expected ${event.eventLabels.join(' or ')} on "${fixtureTitle}" after inbox ID ${baselineId}${event.checklistTitle ? ` for "${event.checklistTitle}"` : ''}`,
+      },
+    )
+    .toBeGreaterThan(baselineId);
+
+  await recipientPage.reload();
+  const entries = await openRecipientInbox(recipientPage);
+  const issueTitle = recipientPage
+    .locator('.alpaca-comment-issue-title, .alpaca-comment-on-title-text')
+    .and(recipientPage.getByText(fixtureTitle, { exact: true }));
+  let matchingEntries = entries.filter({
+    has: issueTitle,
+    hasText: event.inboxText || event.detail,
+  });
+  if (event.checklistTitle) {
+    matchingEntries = matchingEntries.filter({
+      has: recipientPage.getByText(event.checklistTitle, { exact: true }),
+    });
+  }
+  if (event.inboxText && event.detail) {
+    matchingEntries = matchingEntries.filter({ hasText: event.detail });
+  }
+  await expect(matchingEntries).toBeVisible();
+  await recipientPage.getByRole('button', { name: 'Close inbox' }).click();
 }
 
 function localDateOffset(days) {
@@ -135,7 +221,7 @@ for (const target of selectedTargets) {
     let recipientContext;
     const checks = [];
 
-    function check(label, run) {
+    function check(label, run, requires = []) {
       if (
         typeof label !== 'string' ||
         !label.trim() ||
@@ -144,7 +230,52 @@ for (const target of selectedTargets) {
         throw new Error('Each Playground check needs a label and callback.');
       }
 
-      checks.push({ label, run });
+      const definition = { label, run, requires };
+      checks.push(definition);
+      return definition;
+    }
+
+    function checkWithNotification(
+      label,
+      run,
+      expectedEvent,
+      requires = [],
+      notificationRequires = [],
+    ) {
+      const action = check(
+        label,
+        async (context) => {
+          const { recipientPage, notificationBaselines } = context.state;
+          if (recipientPage) {
+            try {
+              const items = await readRecipientInbox(recipientPage);
+              const id = Math.max(0, ...items.map((item) => item.id));
+              notificationBaselines.set(label, { id });
+            } catch (error) {
+              // Keep an inbox failure from blocking the mutation or its dependents.
+              notificationBaselines.set(label, { error });
+            }
+          }
+          await run(context);
+        },
+        requires,
+      );
+      check(
+        `Inbox receives notification after ${label}`,
+        async ({ state }) => {
+          const baseline = state.notificationBaselines.get(label);
+          if (baseline.error) {
+            throw baseline.error;
+          }
+          await expectNewIssueNotification(
+            state,
+            baseline.id,
+            expectedEvent(state),
+          );
+        },
+        [recipientReady, action, ...notificationRequires],
+      );
+      return action;
     }
 
     test.beforeAll(async () => {
@@ -210,11 +341,9 @@ for (const target of selectedTargets) {
       }
     });
 
-    check(
+    const boardReady = check(
       'Project board loads and shows the seeded issue',
       async ({ page, state }) => {
-        state.pageErrors = [];
-        page.on('pageerror', (error) => state.pageErrors.push(error.message));
         state.fixtureCard = page
           .locator('#project-board .alpaca-item[draggable="true"]')
           .filter({ hasText: fixtureTitle })
@@ -224,10 +353,14 @@ for (const target of selectedTargets) {
           `${playground.serverUrl}/wp-admin/admin.php?page=project-board`,
         );
         await expect(state.fixtureCard).toBeVisible();
+        state.fixtureIssueId = Number(
+          await state.fixtureCard.getAttribute('data-id'),
+        );
+        expect(state.fixtureIssueId).toBeGreaterThan(0);
       },
     );
 
-    check(
+    const boardRest = check(
       'Board REST endpoint returns an array of columns',
       async ({ page, state }) => {
         state.board = await page.evaluate(() =>
@@ -237,17 +370,27 @@ for (const target of selectedTargets) {
       },
     );
 
-    check('Backlog contains the seeded issue', async ({ state }) => {
-      const backlog = state.board.find((column) => column.title === 'Backlog');
-      expect(
-        backlog?.issues.some((issue) => issue.title === fixtureTitle),
-      ).toBe(true);
-    });
+    check(
+      'Backlog contains the seeded issue',
+      async ({ state }) => {
+        const backlog = state.board.find(
+          (column) => column.title === 'Backlog',
+        );
+        expect(
+          backlog?.issues.some((issue) => issue.title === fixtureTitle),
+        ).toBe(true);
+      },
+      [boardRest],
+    );
 
-    check('Next column is available', async ({ state }) => {
-      const next = state.board.find((column) => column.title === 'Next');
-      expect(next).toBeDefined();
-    });
+    check(
+      'Next column is available',
+      async ({ state }) => {
+        const next = state.board.find((column) => column.title === 'Next');
+        expect(next).toBeDefined();
+      },
+      [boardRest],
+    );
 
     check('REST rejects an invalid nonce', async ({ page }) => {
       const invalidNonceStatus = await page.evaluate(async () => {
@@ -265,21 +408,26 @@ for (const target of selectedTargets) {
       expect([401, 403]).toContain(invalidNonceStatus);
     });
 
-    check(
+    const issueOpened = check(
       'Clicking the issue opens its details dialog',
       async ({ page, state }) => {
         state.issueDialog = page.getByRole('dialog');
         await state.fixtureCard.click();
         await expect(state.issueDialog).toBeVisible();
       },
+      [boardReady],
     );
 
-    check('Escape closes the issue dialog', async ({ page, state }) => {
-      await page.keyboard.press('Escape');
-      await expect(state.issueDialog).toHaveCount(0);
-    });
-
     check(
+      'Escape closes the issue dialog',
+      async ({ page, state }) => {
+        await page.keyboard.press('Escape');
+        await expect(state.issueDialog).toHaveCount(0);
+      },
+      [issueOpened],
+    );
+
+    const issueDragged = check(
       'Dragging the issue returns a successful update response',
       async ({ page, state }) => {
         state.nextColumn = page
@@ -299,30 +447,39 @@ for (const target of selectedTargets) {
         const updateResponse = await updateResponsePromise;
         expect(updateResponse.ok()).toBe(true);
       },
+      [boardReady],
     );
 
-    check('REST board records the issue in Next', async ({ page }) => {
-      await expect
-        .poll(async () => {
-          const columns = await page.evaluate(() =>
-            window.wp.apiFetch({ path: '/alpaca/v1/board' }),
-          );
-          return columns.some(
-            (column) =>
-              column.title === 'Next' &&
-              column.issues.some((issue) => issue.title === fixtureTitle),
-          );
-        })
-        .toBe(true);
-    });
+    check(
+      'REST board records the issue in Next',
+      async ({ page }) => {
+        await expect
+          .poll(async () => {
+            const columns = await page.evaluate(() =>
+              window.wp.apiFetch({ path: '/alpaca/v1/board' }),
+            );
+            return columns.some(
+              (column) =>
+                column.title === 'Next' &&
+                column.issues.some((issue) => issue.title === fixtureTitle),
+            );
+          })
+          .toBe(true);
+      },
+      [issueDragged],
+    );
 
-    check('Moved issue appears in the Next column', async ({ state }) => {
-      await expect(
-        state.nextColumn.locator('.alpaca-item').filter({
-          hasText: fixtureTitle,
-        }),
-      ).toBeVisible();
-    });
+    check(
+      'Moved issue appears in the Next column',
+      async ({ state }) => {
+        await expect(
+          state.nextColumn.locator('.alpaca-item').filter({
+            hasText: fixtureTitle,
+          }),
+        ).toBeVisible();
+      },
+      [issueDragged],
+    );
 
     check(
       'Browser reports no uncaught JavaScript errors',
@@ -353,9 +510,10 @@ for (const target of selectedTargets) {
         await expect(card).not.toHaveClass(/is-high-priority/);
         await closeIssue(page);
       },
+      [boardReady],
     );
 
-    check(
+    const recipientReady = check(
       'Notification recipient can log in and open the inbox',
       async ({ page, state }) => {
         const browser = page.context().browser();
@@ -364,26 +522,24 @@ for (const target of selectedTargets) {
         }
 
         recipientContext = await browser.newContext();
-        state.recipientPage = await recipientContext.newPage();
-        await state.recipientPage.goto(`${playground.serverUrl}/wp-login.php`);
-        await state.recipientPage.locator('#user_login').fill(recipientLogin);
-        await state.recipientPage.locator('#user_pass').fill(recipientPassword);
-        await state.recipientPage.locator('#wp-submit').click();
-        await expect(state.recipientPage).toHaveURL(/wp-admin/);
+        const recipientPage = await recipientContext.newPage();
+        await recipientPage.goto(`${playground.serverUrl}/wp-login.php`);
+        await recipientPage.locator('#user_login').fill(recipientLogin);
+        await recipientPage.locator('#user_pass').fill(recipientPassword);
+        await recipientPage.locator('#wp-submit').click();
+        await expect(recipientPage).toHaveURL(/wp-admin/);
 
-        await state.recipientPage.goto(`${playground.serverUrl}${boardPath}`);
-        const entries = await refreshRecipientInbox(state.recipientPage);
-        state.issueNotificationCount = await entries
-          .filter({ hasText: fixtureTitle })
-          .count();
-        await state.recipientPage
+        await recipientPage.goto(`${playground.serverUrl}${boardPath}`);
+        await openRecipientInbox(recipientPage);
+        await recipientPage
           .getByRole('button', { name: 'Close inbox' })
           .click();
+        state.recipientPage = recipientPage;
       },
     );
 
-    check(
-      'A human comment can mention a user and notify them',
+    checkWithNotification(
+      'A human comment can mention a user',
       async ({ page, state }) => {
         const dialog = await openFixtureIssue(page);
         const commentText = `E2E human comment ${Date.now()}`;
@@ -408,7 +564,6 @@ for (const target of selectedTargets) {
         await expect(commentInput).toHaveValue('');
         await closeIssue(page);
 
-        await expectNewIssueNotification(state);
         const reopenedDialog = await openFixtureIssue(page);
         await expect(
           reopenedDialog
@@ -417,10 +572,16 @@ for (const target of selectedTargets) {
         ).toHaveCount(1);
         await closeIssue(page);
       },
+      (state) => ({
+        eventFamily: 'human_comments',
+        eventLabels: ['Comment added'],
+        detail: state.commentText,
+      }),
+      [boardReady],
     );
 
-    check(
-      'Assigning an issue updates its card and notifies the assignee',
+    const issueAssigned = checkWithNotification(
+      'Assigning an issue updates its card',
       async ({ page, state }) => {
         const dialog = await openFixtureIssue(page);
         const assigneeInput = dialog.locator(
@@ -440,12 +601,18 @@ for (const target of selectedTargets) {
           .filter({ hasText: fixtureTitle })
           .first();
         await expect(state.fixtureCard).toContainText(recipientDisplayName);
-        await expectNewIssueNotification(state);
       },
+      () => ({
+        eventFamily: 'issue_assignment_changes',
+        eventLabels: ['Issue assigned'],
+        detail: recipientDisplayName,
+        inboxText: 'was assigned to this issue by',
+      }),
+      [boardReady],
     );
 
-    check(
-      'Setting an issue deadline updates the card and notifies the assignee',
+    const deadlineSet = checkWithNotification(
+      'Setting an issue deadline updates the card',
       async ({ page, state }) => {
         const dialog = await openFixtureIssue(page);
         state.dueDate = localDateOffset(1);
@@ -458,6 +625,7 @@ for (const target of selectedTargets) {
           day: 'numeric',
           year: 'numeric',
         }).format(new Date(dateParts[0], dateParts[1] - 1, dateParts[2]));
+        state.deadlineLabel = dateLabel;
         const dateButton = page.locator(
           `.components-datetime__date__day[aria-label^="${dateLabel}"]`,
         );
@@ -482,28 +650,38 @@ for (const target of selectedTargets) {
           .filter({ hasText: fixtureTitle })
           .locator('.alpaca-item-datapoints');
         await expect(datapoints).toBeVisible();
-        await expectNewIssueNotification(state);
+      },
+      (state) => ({
+        eventFamily: 'due_date_changes',
+        eventLabels: ['Due date changed'],
+        detail: state.deadlineLabel,
+        inboxText: 'Deadline changed to',
+      }),
+      [boardReady],
+      [issueAssigned],
+    );
+
+    const labelCreated = check(
+      'Configure > Labels creates a new label',
+      async ({ page, state }) => {
+        state.labelDraft = 'E2E UI Label';
+        await page.goto(`${playground.serverUrl}${settingsPath}`);
+        await page.getByText('Labels', { exact: true }).click();
+        await page.getByRole('button', { name: 'New Label' }).click();
+        const labelInput = page
+          .locator('.alpaca-labels-list .alpaca-label-name-input input')
+          .last();
+        await labelInput.fill(state.labelDraft);
+        await labelInput.press('Tab');
+        await expect(
+          page
+            .locator('.alpaca-labels-list .alpaca-settings-list-row')
+            .filter({ hasText: state.labelDraft }),
+        ).toBeVisible();
       },
     );
 
-    check('Configure > Labels creates a new label', async ({ page, state }) => {
-      state.labelDraft = 'E2E UI Label';
-      await page.goto(`${playground.serverUrl}${settingsPath}`);
-      await page.getByText('Labels', { exact: true }).click();
-      await page.getByRole('button', { name: 'New Label' }).click();
-      const labelInput = page
-        .locator('.alpaca-labels-list .alpaca-label-name-input input')
-        .last();
-      await labelInput.fill(state.labelDraft);
-      await labelInput.press('Tab');
-      await expect(
-        page
-          .locator('.alpaca-labels-list .alpaca-settings-list-row')
-          .filter({ hasText: state.labelDraft }),
-      ).toBeVisible();
-    });
-
-    check(
+    const labelRenamed = check(
       'Configure > Labels renames the new label',
       async ({ page, state }) => {
         await page.goto(`${playground.serverUrl}${settingsPath}`);
@@ -526,9 +704,10 @@ for (const target of selectedTargets) {
             .filter({ hasText: state.labelName }),
         ).toBeVisible();
       },
+      [labelCreated],
     );
 
-    check(
+    const labelAdded = check(
       'Adding a label displays it as a card datapoint',
       async ({ page, state }) => {
         await page.goto(`${playground.serverUrl}${boardPath}`);
@@ -549,6 +728,7 @@ for (const target of selectedTargets) {
           .first();
         await expect(state.fixtureCard).toContainText(state.labelName);
       },
+      [boardReady, labelRenamed],
     );
 
     check('Board search filters by issue text', async ({ page }) => {
@@ -582,96 +762,97 @@ for (const target of selectedTargets) {
             .filter({ hasText: fixtureTitle }),
         ).toBeVisible();
       },
+      [labelAdded],
     );
 
-    check('Board assignee filter returns matching issues', async ({ page }) => {
-      await page.goto(`${playground.serverUrl}${boardPath}`);
-      await page.getByRole('button', { name: 'Assignee', exact: true }).click();
-      await page
-        .locator('button.alpaca-filter-control-option')
-        .filter({ hasText: recipientDisplayName })
-        .click();
-      await expect(
-        page.locator('#project-board .alpaca-item[draggable="true"]:visible'),
-      ).toHaveCount(1);
-      await expect(
-        page
-          .locator('#project-board .alpaca-item[draggable="true"]')
-          .filter({ hasText: fixtureTitle }),
-      ).toBeVisible();
-    });
-
-    check('Board due-date filter returns matching issues', async ({ page }) => {
-      await page.goto(`${playground.serverUrl}${boardPath}`);
-      await page.getByRole('button', { name: 'Due Date', exact: true }).click();
-      await page.getByRole('radio', { name: 'Soon', exact: true }).click();
-      const visibleCards = page.locator(
-        '#project-board .alpaca-item[draggable="true"]:visible',
-      );
-      await expect(visibleCards).toHaveCount(3);
-      for (const title of [
-        fixtureTitle,
-        'Review onboarding flow copy',
-        'Ship daily summary settings',
-      ]) {
-        await expect(visibleCards.filter({ hasText: title })).toBeVisible();
-      }
-      for (const title of ['Fix checkout error on Safari']) {
-        await expect(visibleCards.filter({ hasText: title })).toHaveCount(0);
-      }
-    });
-
-    check('Checklist Add creates a new item', async ({ page, state }) => {
-      state.checklistTitle = 'E2E checklist item';
-      const dialog = await openFixtureIssue(page);
-      await dialog.locator('.alpaca-subissues-add-button').click();
-      const titleInput = dialog
-        .locator('.alpaca-subissues-text-control textarea')
-        .last();
-      await titleInput.fill(state.checklistTitle);
-      const createResponse = page.waitForResponse(
-        (response) =>
-          response.request().method() === 'POST' &&
-          response.url().includes('/alpaca/v1/subissues'),
-      );
-      await titleInput.press('Enter');
-      expect((await createResponse).ok()).toBe(true);
-      await expect(
-        dialog
-          .locator('.alpaca-subissues-item')
-          .filter({ hasText: state.checklistTitle }),
-      ).toHaveCount(1);
-      await closeIssue(page);
-
-      await expectNewIssueNotification(state);
-      const reopenedDialog = await openFixtureIssue(page);
-      await expect(
-        reopenedDialog
-          .locator('.alpaca-subissues-item')
-          .filter({ hasText: state.checklistTitle }),
-      ).toHaveCount(1);
-      await closeIssue(page);
-    });
-
-    check('Checklist item title can be edited', async ({ page, state }) => {
-      const dialog = await openFixtureIssue(page);
-      const item = dialog
-        .locator('.alpaca-subissues-item')
-        .filter({ hasText: state.checklistTitle });
-      const titleInput = item.getByRole('textbox').first();
-      state.editedChecklistTitle = 'E2E checklist item renamed';
-      await titleInput.fill(state.editedChecklistTitle);
-      await titleInput.press('Enter');
-      await expect(
-        dialog
-          .locator('.alpaca-subissues-item')
-          .filter({ hasText: state.editedChecklistTitle }),
-      ).toBeVisible();
-      await closeIssue(page);
-    });
+    check(
+      'Board assignee filter returns matching issues',
+      async ({ page }) => {
+        await page.goto(`${playground.serverUrl}${boardPath}`);
+        await page
+          .getByRole('button', { name: 'Assignee', exact: true })
+          .click();
+        await page
+          .locator('button.alpaca-filter-control-option')
+          .filter({ hasText: recipientDisplayName })
+          .click();
+        await expect(
+          page.locator('#project-board .alpaca-item[draggable="true"]:visible'),
+        ).toHaveCount(1);
+        await expect(
+          page
+            .locator('#project-board .alpaca-item[draggable="true"]')
+            .filter({ hasText: fixtureTitle }),
+        ).toBeVisible();
+      },
+      [issueAssigned],
+    );
 
     check(
-      'Checklist item can be assigned and notifies the assignee',
+      'Board due-date filter returns matching issues',
+      async ({ page }) => {
+        await page.goto(`${playground.serverUrl}${boardPath}`);
+        await page
+          .getByRole('button', { name: 'Due Date', exact: true })
+          .click();
+        await page.getByRole('radio', { name: 'Soon', exact: true }).click();
+        const visibleCards = page.locator(
+          '#project-board .alpaca-item[draggable="true"]:visible',
+        );
+        await expect(visibleCards).toHaveCount(3);
+        for (const title of [
+          fixtureTitle,
+          'Review onboarding flow copy',
+          'Ship daily summary settings',
+        ]) {
+          await expect(visibleCards.filter({ hasText: title })).toBeVisible();
+        }
+        for (const title of ['Fix checkout error on Safari']) {
+          await expect(visibleCards.filter({ hasText: title })).toHaveCount(0);
+        }
+      },
+      [deadlineSet],
+    );
+
+    const checklistCreated = checkWithNotification(
+      'Checklist Add creates a new item',
+      async ({ page, state }) => {
+        state.checklistTitle = 'E2E checklist item';
+        await createChecklistItem(page, state.checklistTitle);
+      },
+      (state) => ({
+        eventFamily: 'checklist_created_deleted',
+        eventLabels: ['Checklist item created'],
+        checklistTitle: state.checklistTitle,
+        inboxText: 'created by',
+      }),
+      [boardReady],
+      [issueAssigned],
+    );
+
+    const checklistRenamed = check(
+      'Checklist item title can be edited',
+      async ({ page, state }) => {
+        const dialog = await openFixtureIssue(page);
+        const item = dialog
+          .locator('.alpaca-subissues-item')
+          .filter({ hasText: state.checklistTitle });
+        const titleInput = item.getByRole('textbox').first();
+        state.editedChecklistTitle = 'E2E checklist item renamed';
+        await titleInput.fill(state.editedChecklistTitle);
+        await titleInput.press('Enter');
+        await expect(
+          dialog
+            .locator('.alpaca-subissues-item')
+            .filter({ hasText: state.editedChecklistTitle }),
+        ).toBeVisible();
+        await closeIssue(page);
+      },
+      [checklistCreated],
+    );
+
+    const checklistAssigned = checkWithNotification(
+      'Checklist item can be assigned',
       async ({ page, state }) => {
         const dialog = await openFixtureIssue(page);
         const item = dialog
@@ -693,13 +874,19 @@ for (const target of selectedTargets) {
           item.locator('.alpaca-subissues-assignee-preview'),
         ).toHaveAttribute('title', recipientDisplayName);
         await closeIssue(page);
-
-        await expectNewIssueNotification(state);
       },
+      (state) => ({
+        eventFamily: 'checklist_assignment_changes',
+        eventLabels: ['Checklist item assigned'],
+        checklistTitle: state.editedChecklistTitle,
+        detail: recipientDisplayName,
+        inboxText: 'was assigned to checklist item',
+      }),
+      [checklistRenamed],
     );
 
-    check(
-      'Checklist completion can be toggled and notifies the assignee',
+    checkWithNotification(
+      'Checklist completion can be toggled',
       async ({ page, state }) => {
         const dialog = await openFixtureIssue(page);
         const item = dialog
@@ -709,13 +896,19 @@ for (const target of selectedTargets) {
         await completed.check({ force: true });
         await expect(completed).toBeChecked();
         await closeIssue(page);
-
-        await expectNewIssueNotification(state);
       },
+      (state) => ({
+        eventFamily: 'checklist_completion_changes',
+        eventLabels: ['Checklist item completed'],
+        checklistTitle: state.editedChecklistTitle,
+        inboxText: 'marked as completed',
+      }),
+      [checklistRenamed],
+      [issueAssigned, checklistAssigned],
     );
 
-    check(
-      'Checklist item can be promoted to a board issue and notifies the assignee',
+    checkWithNotification(
+      'Checklist item can be promoted to a board issue',
       async ({ page, state }) => {
         const dialog = await openFixtureIssue(page);
         const item = dialog
@@ -731,47 +924,35 @@ for (const target of selectedTargets) {
             .locator('#project-board .alpaca-item')
             .filter({ hasText: state.editedChecklistTitle }),
         ).toHaveCount(1);
-        await expectNewIssueNotification(state);
       },
+      (state) => ({
+        eventFamily: 'checklist_promotions',
+        eventLabels: ['Checklist item promoted'],
+        checklistTitle: state.editedChecklistTitle,
+        inboxText: 'was promoted to issue',
+      }),
+      [checklistRenamed],
+      [issueAssigned, checklistAssigned],
     );
 
-    check(
+    const checklistCreatedForDeletion = checkWithNotification(
       'Checklist Add creates an item that can be deleted',
       async ({ page, state }) => {
         state.checklistDeleteTitle = 'E2E checklist item to delete';
-        const dialog = await openFixtureIssue(page);
-        await dialog.locator('.alpaca-subissues-add-button').click();
-        const titleInput = dialog
-          .locator('.alpaca-subissues-text-control textarea')
-          .last();
-        await titleInput.fill(state.checklistDeleteTitle);
-        const createResponse = page.waitForResponse(
-          (response) =>
-            response.request().method() === 'POST' &&
-            response.url().includes('/alpaca/v1/subissues'),
-        );
-        await titleInput.press('Enter');
-        expect((await createResponse).ok()).toBe(true);
-        await expect(
-          dialog
-            .locator('.alpaca-subissues-item')
-            .filter({ hasText: state.checklistDeleteTitle }),
-        ).toHaveCount(1);
-        await closeIssue(page);
-
-        await expectNewIssueNotification(state);
-        const reopenedDialog = await openFixtureIssue(page);
-        await expect(
-          reopenedDialog
-            .locator('.alpaca-subissues-item')
-            .filter({ hasText: state.checklistDeleteTitle }),
-        ).toHaveCount(1);
-        await closeIssue(page);
+        await createChecklistItem(page, state.checklistDeleteTitle);
       },
+      (state) => ({
+        eventFamily: 'checklist_created_deleted',
+        eventLabels: ['Checklist item created'],
+        checklistTitle: state.checklistDeleteTitle,
+        inboxText: 'created by',
+      }),
+      [boardReady],
+      [issueAssigned],
     );
 
-    check(
-      'Checklist item can be deleted and notifies the assignee',
+    checkWithNotification(
+      'Checklist item can be deleted',
       async ({ page, state }) => {
         const dialog = await openFixtureIssue(page);
         const item = dialog
@@ -780,11 +961,18 @@ for (const target of selectedTargets) {
         await item.getByRole('button', { name: 'Delete' }).click();
         await expect(item).toHaveCount(0);
         await closeIssue(page);
-        await expectNewIssueNotification(state);
       },
+      (state) => ({
+        eventFamily: 'checklist_created_deleted',
+        eventLabels: ['Checklist item deleted'],
+        checklistTitle: state.checklistDeleteTitle,
+        inboxText: 'deleted by',
+      }),
+      [checklistCreatedForDeletion],
+      [issueAssigned],
     );
 
-    check(
+    const statusCreated = check(
       'Configure > Statuses creates a new status',
       async ({ page, state }) => {
         state.statusName = 'E2E Test Status';
@@ -804,7 +992,7 @@ for (const target of selectedTargets) {
       },
     );
 
-    check(
+    const statusRenamed = check(
       'Configure > Statuses renames the new status',
       async ({ page, state }) => {
         const statusRow = page
@@ -825,11 +1013,30 @@ for (const target of selectedTargets) {
             .filter({ hasText: state.renamedStatus }),
         ).toBeVisible();
       },
+      [statusCreated],
     );
 
     check(
-      'Configure > Statuses supports drag reordering',
+      'Configure > Statuses persists drag reordering after reload',
       async ({ page, state }) => {
+        await page.goto(`${playground.serverUrl}${settingsPath}`);
+        await page.getByText('Statuses', { exact: true }).click();
+        const statusNames = page.locator(
+          '.status-grid-row:not(.placeholder) button.alpaca-settings-list-name-editor',
+        );
+        await expect(statusNames).toContainText([state.renamedStatus]);
+        const initialOrder = await statusNames.allTextContents();
+        const backlogIndex = initialOrder.indexOf('Backlog');
+        expect(backlogIndex).toBeGreaterThanOrEqual(0);
+        expect(initialOrder.indexOf(state.renamedStatus)).toBeGreaterThan(
+          backlogIndex,
+        );
+        const otherStatuses = initialOrder.filter(
+          (name) => name !== state.renamedStatus,
+        );
+        const expectedOrder = [...otherStatuses];
+        expectedOrder.splice(backlogIndex, 0, state.renamedStatus);
+
         const statusRow = page
           .locator('.status-grid-row')
           .filter({ hasText: state.renamedStatus });
@@ -840,25 +1047,36 @@ for (const target of selectedTargets) {
           .locator('.drag-handle')
           .dragTo(backlogRow, { targetPosition: { x: 10, y: 1 } });
 
-        await expect
-          .poll(async () => {
-            const statusNames = await page
-              .locator('.status-grid-row')
-              .allTextContents();
-            const renamedIndex = statusNames.findIndex((name) =>
-              name.includes(state.renamedStatus),
-            );
-            const backlogIndex = statusNames.findIndex((name) =>
-              name.includes('Backlog'),
-            );
-            return (
-              renamedIndex >= 0 &&
-              backlogIndex >= 0 &&
-              renamedIndex < backlogIndex
-            );
-          })
-          .toBe(true);
+        const expectSavedOrder = async (order) => {
+          await expect
+            .poll(
+              () =>
+                page.evaluate(async () => {
+                  const statuses = await window.wp.apiFetch({
+                    path: '/alpaca/v1/statuses',
+                    cache: 'no-store',
+                  });
+                  return statuses.map(({ name }) => name);
+                }),
+              { message: 'The server saves the reordered status list' },
+            )
+            .toEqual(order);
+
+          await page.reload();
+          await page.getByText('Statuses', { exact: true }).click();
+          await expect(statusNames).toHaveText(order);
+        };
+        await expectSavedOrder(expectedOrder);
+
+        const lastRow = page.locator('.status-grid-row').last();
+        const bounds = await lastRow.boundingBox();
+        expect(bounds).not.toBeNull();
+        await statusRow.locator('.drag-handle').dragTo(lastRow, {
+          targetPosition: { x: 10, y: bounds.height - 4 },
+        });
+        await expectSavedOrder([...otherStatuses, state.renamedStatus]);
       },
+      [statusRenamed],
     );
 
     check(
@@ -869,6 +1087,7 @@ for (const target of selectedTargets) {
           page.getByText(state.renamedStatus, { exact: true }),
         ).toBeVisible();
       },
+      [statusRenamed],
     );
 
     check(
@@ -891,6 +1110,7 @@ for (const target of selectedTargets) {
             .filter({ hasText: state.renamedStatus }),
         ).toHaveCount(0);
       },
+      [statusRenamed],
     );
 
     check(
@@ -913,10 +1133,11 @@ for (const target of selectedTargets) {
             .filter({ hasText: state.labelName }),
         ).toHaveCount(0);
       },
+      [labelRenamed],
     );
 
-    check(
-      'Configure > Cards can disable all datapoints',
+    const datapointsRecorded = check(
+      'Configure > Cards shows its current datapoint settings',
       async ({ page, state }) => {
         await page.goto(`${playground.serverUrl}${settingsPath}`);
         await page.getByText('Cards', { exact: true }).click();
@@ -928,11 +1149,21 @@ for (const target of selectedTargets) {
         state.cardDatapoints = [];
 
         for (let index = 0; index < rowCount; index += 1) {
-          const row = rows.nth(index);
-          const toggle = row.getByRole('checkbox');
+          const toggle = rows.nth(index).getByRole('checkbox');
           const wasEnabled = await toggle.isChecked();
           state.cardDatapoints.push({ rowIndex: index, wasEnabled });
+        }
+      },
+    );
 
+    const datapointsDisabled = check(
+      'Configure > Cards can disable all datapoints',
+      async ({ page, state }) => {
+        const rows = page.locator(
+          '.alpaca-item-datapoints-list .alpaca-settings-list-row',
+        );
+        for (const { rowIndex, wasEnabled } of state.cardDatapoints) {
+          const toggle = rows.nth(rowIndex).getByRole('checkbox');
           if (wasEnabled) {
             const saveResponse = page.waitForResponse(
               (response) =>
@@ -941,12 +1172,11 @@ for (const target of selectedTargets) {
             );
             await toggle.click();
             expect((await saveResponse).ok()).toBe(true);
-            await expect(toggle).not.toBeChecked();
           }
+          await expect(toggle).not.toBeChecked();
         }
-
-        expect(rowCount).toBeGreaterThan(0);
       },
+      [datapointsRecorded],
     );
 
     check(
@@ -961,9 +1191,10 @@ for (const target of selectedTargets) {
           0,
         );
       },
+      [boardReady, datapointsDisabled],
     );
 
-    check(
+    const datapointsRestored = check(
       'Configure > Cards restores the prior datapoint settings',
       async ({ page, state }) => {
         await page.goto(`${playground.serverUrl}${settingsPath}`);
@@ -992,6 +1223,7 @@ for (const target of selectedTargets) {
           }
         }
       },
+      [datapointsRecorded],
     );
 
     check(
@@ -1005,6 +1237,7 @@ for (const target of selectedTargets) {
         await expect(datapoints).toBeVisible();
         await expect(datapoints).toContainText(recipientDisplayName);
       },
+      [issueAssigned, datapointsRestored],
     );
 
     check(
@@ -1063,36 +1296,30 @@ for (const target of selectedTargets) {
         },
       },
       async ({ page }) => {
-        const state = {};
-        const failures = [];
+        const state = { notificationBaselines: new Map(), pageErrors: [] };
+        page.on('pageerror', (error) => state.pageErrors.push(error.message));
 
-        for (const { label, run } of checks) {
-          try {
-            await test.step(label, () =>
-              run({ page, state, target, playground }),
-            );
-          } catch (error) {
-            const failure = { label, error, recoveryError: null };
-            try {
-              await page.goto(`${playground.serverUrl}${boardPath}`, {
-                waitUntil: 'domcontentloaded',
-                timeout: 10_000,
-              });
-            } catch (recoveryError) {
-              failure.recoveryError = recoveryError;
-            }
-            failures.push(failure);
-          }
-        }
+        const { failures, blocked } = await runPlaygroundChecks(checks, {
+          runCheck: ({ label, run }) =>
+            test.step(label, () => run({ page, state, target, playground })),
+          skipCheck: (label, blockedBy) =>
+            test.step.skip(
+              `${label} [blocked by: ${blockedBy.join('; ')}]`,
+              () => {},
+            ),
+          recover: () =>
+            page.goto(`${playground.serverUrl}${boardPath}`, {
+              waitUntil: 'domcontentloaded',
+              timeout: 10_000,
+            }),
+        });
 
         if (failures.length > 0) {
           const failureDetails = failures
             .map(({ label, error, recoveryError }) => {
               const summary = summarizeFailure(error);
               const recoverySummary = recoveryError
-                ? `; board recovery failed: ${summarizeFailure(
-                    recoveryError,
-                  )}`
+                ? `; board recovery failed: ${summarizeFailure(recoveryError)}`
                 : '';
               const verboseError = formatVerboseError(error);
               const verboseRecoveryError = recoveryError
@@ -1104,12 +1331,22 @@ for (const target of selectedTargets) {
               return `- ${label}: ${summary}${recoverySummary}\n  Check error:\n${verboseError}${verboseRecoveryError}`;
             })
             .join('\n');
+          const blockedDetails = blocked
+            .map(
+              ({ label, blockedBy }) =>
+                `  ${label} (blocked by ${blockedBy.join('; ')})`,
+            )
+            .join('\n');
+          const blockedSummary =
+            blocked.length > 0
+              ? `\n\n${blocked.length} checks blocked by prerequisites:\n${blockedDetails}`
+              : '';
 
           throw new AggregateError(
             failures.flatMap(({ error, recoveryError }) =>
               recoveryError ? [error, recoveryError] : [error],
             ),
-            `${failures.length} of ${checks.length} Playground checks failed:\n${failureDetails}`,
+            `${failures.length} of ${checks.length} Playground checks failed:\n${failureDetails}${blockedSummary}`,
           );
         }
       },
