@@ -99,7 +99,7 @@
       grid-template-columns: calc($size-control-sm + $space-sm) minmax(
           0,
           1fr
-        ) $size-control-sm;
+        ) auto;
       column-gap: $space-sm;
       min-height: $size-control-lg;
     }
@@ -199,13 +199,21 @@
     font-size: $font-size-sm;
   }
 
+  .alpaca-subissues-draft-actions {
+    display: flex;
+    align-items: center;
+    gap: $space-xs;
+  }
+
   .alpaca-subissues-main > .components-button,
+  .alpaca-subissues-draft-actions > .alpaca-cancel-button,
   .alpaca-subissues-assignee .components-button {
     width: $size-control-sm;
     min-width: $size-control-sm;
   }
 
-  .alpaca-subissues-main > .components-button {
+  .alpaca-subissues-main > .components-button,
+  .alpaca-subissues-draft-actions > .alpaca-cancel-button {
     padding: 0;
     height: $size-control-sm;
     display: inline-flex;

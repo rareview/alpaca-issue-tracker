@@ -2711,19 +2711,33 @@ const AlpacaIssue = ({
                                   disabled={isSaveLoading}
                                 />
                                 {subissue.isDraft && (
-                                  <CancelButton
-                                    label={__(
-                                      'Cancel adding checklist item',
-                                      'alpaca-issue-tracker',
-                                    )}
-                                    onMouseDown={(event) =>
-                                      event.preventDefault()
-                                    }
-                                    onClick={() =>
-                                      handleSubissueTitleCancel(subissue.id)
-                                    }
-                                    disabled={isSaveLoading}
-                                  />
+                                  <div className="alpaca-subissues-draft-actions">
+                                    <Button
+                                      variant="secondary"
+                                      size="small"
+                                      onClick={() =>
+                                        handleSubissueTitleSave(subissue.id)
+                                      }
+                                      disabled={
+                                        isSaveLoading || !subissue.title.trim()
+                                      }
+                                    >
+                                      {__('Add item', 'alpaca-issue-tracker')}
+                                    </Button>
+                                    <CancelButton
+                                      label={__(
+                                        'Cancel adding checklist item',
+                                        'alpaca-issue-tracker',
+                                      )}
+                                      onMouseDown={(event) =>
+                                        event.preventDefault()
+                                      }
+                                      onClick={() =>
+                                        handleSubissueTitleCancel(subissue.id)
+                                      }
+                                      disabled={isSaveLoading}
+                                    />
+                                  </div>
                                 )}
                                 {!subissue.isDraft && (
                                   <>
