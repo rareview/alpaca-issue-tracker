@@ -4,6 +4,7 @@
  * Keep this entry free of shared src/utils imports. It loads beside
  * admin-global.js, and Parcel's shared runtime can resolve those modules wrong.
  */
+import PropTypes from 'prop-types';
 import './scss/components/github-cleanup-modal.scss';
 import GithubCleanup from './components/GithubCleanup.jsx';
 
@@ -29,6 +30,12 @@ const GithubCleanupModal = ({ repo, title, onClose }) => (
     <GithubCleanup repo={repo} showTitle={false} />
   </Modal>
 );
+
+GithubCleanupModal.propTypes = {
+  repo: PropTypes.string,
+  title: PropTypes.string,
+  onClose: PropTypes.func.isRequired,
+};
 
 /**
  * Mount the cleanup modal into a body node.
