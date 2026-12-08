@@ -441,6 +441,7 @@ const SubissueTitleField = memo(
     placeholder,
     disabled,
     autoFocusOnMount,
+    focusFromPointer,
     onChange,
     onFocus,
     onBlur,
@@ -459,6 +460,9 @@ const SubissueTitleField = memo(
           textareaRef.current &&
           typeof textareaRef.current.focus === 'function'
         ) {
+          if (focusFromPointer) {
+            textareaRef.current.setAttribute('data-pointer-focused', 'true');
+          }
           textareaRef.current.focus();
         }
       };
@@ -467,7 +471,7 @@ const SubissueTitleField = memo(
       return () => {
         window.cancelAnimationFrame(animationFrameId);
       };
-    }, [autoFocusOnMount]);
+    }, [autoFocusOnMount, focusFromPointer]);
 
     return (
       <TextareaControl
@@ -530,9 +534,10 @@ const normalizeSubissue = (subissue) => {
 /**
  * Build a draft subissue object.
  *
+ * @param {boolean} focusFromPointer Whether a pointer opened the draft.
  * @return {Object} Draft subissue.
  */
-const createDraftSubissue = () => ({
+const createDraftSubissue = (focusFromPointer = false) => ({
   id: `draft-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
   title: '',
   originalTitle: '',
@@ -543,6 +548,7 @@ const createDraftSubissue = () => ({
   isDraft: true,
   isEditing: true,
   showAssignControl: false,
+  focusFromPointer,
 });
 
 /**
@@ -634,7 +640,7 @@ const AlpacaIssue = ({
   const [issueComment, setIssueComment] = useState('');
   const [createdIssueRetry, setCreatedIssueRetry] = useState(null);
   const issueCommentRef = useRef(null);
-  const pendingSubissueSavesRef = useRef(new Map());
+  const pendingSubissueSavesRef = useRef(new Set());
   const issueCreationCallbacksRef = useRef(new Set());
   const snackbarTimersRef = useRef({});
   const snackbarCloseTimersRef = useRef({});
@@ -1668,8 +1674,7 @@ const AlpacaIssue = ({
   );
 
   const persistDraftSubissue = useCallback(
-    async (subissueId, options = {}) => {
-      const { addNewDraftAfterSave = false } = options;
+    async (subissueId) => {
       const draftSubissue = subissues.find(
         (item) => item.id === subissueId && item.isDraft,
       );
@@ -1683,16 +1688,10 @@ const AlpacaIssue = ({
       }
 
       if (pendingSubissueSavesRef.current.has(subissueId)) {
-        if (addNewDraftAfterSave) {
-          pendingSubissueSavesRef.current.set(subissueId, true);
-        }
         return null;
       }
 
-      pendingSubissueSavesRef.current.set(
-        subissueId,
-        addNewDraftAfterSave,
-      );
+      pendingSubissueSavesRef.current.add(subissueId);
       setLoading(`subissue-${subissueId}`, true);
       try {
         const response = await createSubissue({
@@ -1701,11 +1700,9 @@ const AlpacaIssue = ({
           content: trimmedTitle,
         });
         const createdSubissue = normalizeSubissue(response?.subissue || {});
-        const shouldAddNewDraft =
-          pendingSubissueSavesRef.current.get(subissueId);
 
-        setSubissues((prev) => {
-          const updated = prev.map((item) =>
+        setSubissues((prev) =>
+          prev.map((item) =>
             item.id === subissueId
               ? {
                   ...createdSubissue,
@@ -1713,14 +1710,8 @@ const AlpacaIssue = ({
                   isEditing: false,
                 }
               : item,
-          );
-
-          if (shouldAddNewDraft) {
-            updated.push(createDraftSubissue());
-          }
-
-          return updated;
-        });
+          ),
+        );
 
         wp.hooks.doAction(
           'alpaca.subissueCreated',
@@ -1745,31 +1736,13 @@ const AlpacaIssue = ({
     [issueDetails, issueId, setLoading, showNotification, subissues],
   );
 
-  const handleAddSubissueDraft = useCallback(async () => {
-    const existingDraft = subissues.find((subissue) => subissue.isDraft);
-
-    if (!existingDraft) {
-      setSubissues((prev) => [...prev, createDraftSubissue()]);
-      return;
-    }
-
-    if (loadingStates[`subissue-${existingDraft.id}`]) {
-      return;
-    }
-
-    if (!existingDraft.title.trim()) {
-      setSubissues((prev) =>
-        prev.map((item) =>
-          item.id === existingDraft.id ? { ...item, isEditing: true } : item,
-        ),
-      );
-      return;
-    }
-
-    await persistDraftSubissue(existingDraft.id, {
-      addNewDraftAfterSave: true,
-    });
-  }, [loadingStates, persistDraftSubissue, subissues]);
+  const handleAddSubissueDraft = useCallback((focusFromPointer) => {
+    setSubissues((prev) =>
+      prev.some((subissue) => subissue.isDraft)
+        ? prev
+        : [...prev, createDraftSubissue(focusFromPointer)],
+    );
+  }, []);
 
   const handleSubissueDraftChange = useCallback((subissueId, newTitle) => {
     setSubissues((prev) =>
@@ -2628,13 +2601,9 @@ const AlpacaIssue = ({
                     <Button
                       className="alpaca-subissues-add-checklist"
                       isTertiary
-                      onClick={() => {
+                      onClick={(event) => {
                         setIsChecklistExpanded(true);
-                        setSubissues((prev) =>
-                          prev.some((subissue) => subissue.isDraft)
-                            ? prev
-                            : [...prev, createDraftSubissue()],
-                        );
+                        handleAddSubissueDraft(event.detail > 0);
                       }}
                     >
                       {__('Add a checklist', 'alpaca-issue-tracker')}
@@ -2708,6 +2677,7 @@ const AlpacaIssue = ({
                                   autoFocusOnMount={
                                     subissue.isDraft && subissue.isEditing
                                   }
+                                  focusFromPointer={subissue.focusFromPointer}
                                   onChange={(newValue) =>
                                     handleSubissueDraftChange(
                                       subissue.id,
@@ -2829,7 +2799,13 @@ const AlpacaIssue = ({
                                   'alpaca-issue-tracker',
                                 )}
                                 onChange={handleSubissuePlaceholderChange}
-                                onFocus={handleAddSubissueDraft}
+                                onFocus={(event) =>
+                                  handleAddSubissueDraft(
+                                    event.currentTarget.hasAttribute(
+                                      'data-pointer-focused',
+                                    ),
+                                  )
+                                }
                               />
                             </div>
                           </li>
