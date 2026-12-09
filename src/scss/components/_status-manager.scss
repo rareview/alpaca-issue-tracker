@@ -19,10 +19,12 @@
       }
     }
 
-    .status-grid-row.placeholder {
-      .drag-handle {
-        visibility: hidden;
-      }
+    .status-grid-row.is-drop-before {
+      box-shadow: inset 0 2px $color-link;
+    }
+
+    .status-grid-row.is-drop-after {
+      box-shadow: inset 0 -2px $color-link;
     }
   }
 
