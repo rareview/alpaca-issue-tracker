@@ -43,10 +43,6 @@
   gap: $space-sm;
 }
 
-.alpaca-subissues-block .alpaca-details-grid__label {
-  margin-bottom: $space-md;
-}
-
 /* Labels cell styling (matches token field / assignee selector) */
 .alpaca-issue-labels-cell {
   display: flex;
@@ -192,6 +188,11 @@
   .components-form-token-field__token + .components-form-token-field__token {
     margin-inline-start: $space-2xs;
   }
+}
+
+.alpaca-issue-labels-cell .components-form-token-field__input-container,
+.alpaca-issue-assignees-cell .components-form-token-field__input-container {
+  border-radius: $radius-md;
 }
 
 /* Ensure the default Assignee token field keeps the help paragraph below the input */
