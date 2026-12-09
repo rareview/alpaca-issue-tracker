@@ -61,10 +61,22 @@ async function createChecklistItem(page, title) {
   page.on('request', trackCreate);
 
   try {
-    await dialog.locator('.alpaca-subissues-add-button').click();
-    const titleInput = dialog
-      .locator('.alpaca-subissues-text-control textarea')
-      .last();
+    const checklist = dialog.locator('#subissues');
+    const addChecklist = checklist.getByRole('button', {
+      name: 'Add a checklist',
+      exact: true,
+    });
+    const addRow = checklist.locator('.alpaca-subissues-add-row textarea');
+    // Older plugin ZIPs still use a single Add button.
+    const legacyAdd = checklist.locator('.alpaca-subissues-add-button');
+    const addControl = addChecklist.or(addRow).or(legacyAdd);
+    await expect(addControl).toBeVisible();
+    const usesLegacyAdd = await legacyAdd.isVisible();
+    await addControl.click();
+
+    const titleInput = usesLegacyAdd
+      ? checklist.locator('.alpaca-subissues-text-control textarea').last()
+      : checklist.locator('.alpaca-subissues-item.is-draft textarea');
     await titleInput.fill(title);
     const [response] = await Promise.all([
       page.waitForResponse((result) => isCreateRequest(result.request())),
