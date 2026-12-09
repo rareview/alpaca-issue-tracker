@@ -158,6 +158,21 @@ add_filter(
 );
 ```
 
+### `wpml_is_translated_post_type`
+
+**Type:** Filter provided by WPML.
+
+**Purpose:** On the Project Board, Alpaca checks whether WPML treats issues as translatable. Only an explicit `false` adds `lang=all` to issue timeline requests. A site without WPML keeps the default request.
+
+**Parameters**
+
+| Parameter          | Type         | Description                                            |
+| ------------------ | ------------ | ------------------------------------------------------ |
+| `$is_translatable` | `bool\|null` | WPML's translation setting. Alpaca starts with `null`. |
+| `$post_type`       | `string`     | Post type slug. Alpaca passes `alpaca_issue`.          |
+
+See the [WPML hook documentation](https://wpml.org/wpml-hook/wpml_is_translated_post_type/).
+
 ## Admin UI
 
 ### `alpaca_settings_plugin`
