@@ -2,9 +2,9 @@
 Contributors: rareview, s1m0nd, pratikbarvaliya, tahireu, georgestephanis
 Tags: issue tracker, project management, kanban, agentic development
 Requires at least: 6.9
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 8.0
-Stable tag: 2.0.0
+Stable tag: 2.0.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -124,6 +124,14 @@ Alpaca Issue Tracker includes runtime copies or bundled output from the followin
 Alpaca Issue Tracker uses user images throughout its interface, for extra humanity. We recommend **Simple Local Avatars** as a reliable solution for processing and hosting photos of your users without using an external service.
 
 == Changelog ==
+
+= 2.0.1 =
+* Redesigned issue checklists with visible progress and more reliable item creation.
+* Fixed empty issue timelines on sites using WPML.
+* Improved drag preview styling for custom themes.
+* Added hooks for customizing issue cards and the issue dialog.
+* Added automated browser testing with WordPress Playground.
+* Verified compatibility with WordPress 7.2.
 
 = 2.0.0 =
 * Added the Fix With AI feature. Administrators can connect a GitHub repository and let selected users send an issue to GitHub so Claude can open a pull request.
