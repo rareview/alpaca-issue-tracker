@@ -111,6 +111,47 @@ const ICONS = {
     ),
     viewBox: '0 0 16 16',
   },
+  'lucide-alarm-clock': {
+    markup: (
+    <>
+      <g fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <circle cx="12" cy="13" r="8" />
+          <path d="M12 9v4l2 2" />
+          <path d="M5 3 2 6" />
+          <path d="m22 6-3-3" />
+          <path d="M6.38 18.7 4 21" />
+          <path d="M17.64 18.67 20 21" />
+        </g>
+    </>
+    ),
+    viewBox: '0 0 24 24',
+  },
+  'lucide-clock-exclamation-point': {
+    markup: (
+    <>
+      <g fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M12 6v6l4 2" />
+          <path d="M20 12v5" />
+          <path d="M20 21h.01" />
+          <path d="M21.25 8.2A10 10 0 1 0 16 21.16" />
+        </g>
+    </>
+    ),
+    viewBox: '0 0 24 24',
+  },
+  'lucide-hourglass': {
+    markup: (
+    <>
+      <g fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M5 22h14" />
+          <path d="M5 2h14" />
+          <path d="M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22" />
+          <path d="M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2" />
+        </g>
+    </>
+    ),
+    viewBox: '0 0 24 24',
+  },
   'missing': {
     markup: (
     <>

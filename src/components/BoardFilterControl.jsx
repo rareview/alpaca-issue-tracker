@@ -1,17 +1,6 @@
 const { useState, useRef, useMemo, useEffect, createPortal } = wp.element;
 const { __ } = wp.i18n;
 const { Popover, Tooltip } = wp.components;
-const {
-  ToggleGroupControl: ComponentsToggleGroupControl,
-  ToggleGroupControlOption: ComponentsToggleGroupControlOption,
-  __experimentalToggleGroupControl,
-  __experimentalToggleGroupControlOption,
-} = wp.components;
-
-const ToggleGroupControl =
-  ComponentsToggleGroupControl || __experimentalToggleGroupControl;
-const ToggleGroupControlOption =
-  ComponentsToggleGroupControlOption || __experimentalToggleGroupControlOption;
 
 import { getActiveFilter, buildBoardOptions } from '../utils/filters';
 import { normalizeLabelColor } from '../utils/labelColor';
@@ -38,16 +27,6 @@ function getAssigneeDisplayName(assignee) {
       '',
   );
 }
-
-/**
- * Resolve currently selected label filter.
- *
- * @param {Object|null} activeFilter Active filter payload.
- * @return {Object|null} Active label filter.
- */
-// use getActiveFilter(activeFilter, 'label'|'assignee'|'deadline') from utils/filters
-
-// deadline resolver moved to src/utils/filters.js:getActiveFilter
 
 /**
  * Render active label trigger content.
@@ -159,6 +138,21 @@ function BoardFilterControl({
       return undefined;
     }
 
+    const optionList = document.getElementById(
+      `alpaca-filter-control-list-${openPopoverType}`,
+    );
+    const selectedOption = optionList?.querySelector(
+      '[role="option"][aria-selected="true"]',
+    );
+    const firstOption = optionList?.querySelector('[role="option"]');
+    (selectedOption || firstOption)?.focus();
+  }, [openPopoverType]);
+
+  useEffect(() => {
+    if (!openPopoverType || typeof document === 'undefined') {
+      return undefined;
+    }
+
     const handlePointerDown = (event) => {
       const target = event.target;
 
@@ -208,50 +202,108 @@ function BoardFilterControl({
     return null;
   }
 
-  const hasLabelOptions = labels.length > 0;
-  const hasAssigneeOptions = assignees.length > 0;
   const activeLabelFilter = getActiveFilter(activeFilter, 'label');
   const activeAssigneeFilter = getActiveFilter(activeFilter, 'assignee');
   const activeDeadlineFilter = getActiveFilter(activeFilter, 'deadline');
-
-  const hasDeadlineControl =
-    typeof ToggleGroupControl !== 'undefined' &&
-    typeof ToggleGroupControlOption !== 'undefined';
-  const isDeadlineOpen = openPopoverType === 'deadline';
-  const isDeadlineActive = !!activeDeadlineFilter;
-  const showActiveDeadlineChrome = isDeadlineActive && !isDeadlineOpen;
-  const currentDeadlineLabel = activeDeadlineFilter?.state
-    ? activeDeadlineFilter.state.charAt(0).toUpperCase() +
-      activeDeadlineFilter.state.slice(1)
-    : __('Due Date', 'alpaca-issue-tracker');
+  const deadlineOptions = [
+    {
+      state: 'soon',
+      label: __('Soon', 'alpaca-issue-tracker'),
+      icon: 'lucide-hourglass',
+    },
+    {
+      state: 'today',
+      label: __('Today', 'alpaca-issue-tracker'),
+      icon: 'lucide-alarm-clock',
+    },
+    {
+      state: 'late',
+      label: __('Late', 'alpaca-issue-tracker'),
+      icon: 'lucide-clock-exclamation-point',
+    },
+  ];
+  const currentDeadlineOption = deadlineOptions.find(
+    (option) => option.state === activeDeadlineFilter?.state,
+  );
+  const resolvedDeadlineLabel =
+    currentDeadlineOption?.label ||
+    activeDeadlineFilter?.state ||
+    __('Due Date', 'alpaca-issue-tracker');
 
   /**
-   * Render a filter control with trigger, clear, and popover content.
+   * Move focus within a select menu using the standard listbox keys.
    *
-   * @param {Object}   config                Control config.
-   * @param {string}   config.filterType     Filter type.
-   * @param {string}   config.tooltipLabel   Tooltip label.
-   * @param {Object}   config.activeValue    Active filter value.
-   * @param {boolean}  config.hasOptionItems Whether popover has options.
-   * @param {Object}   config.triggerRef     Trigger ref.
-   * @param {Function} config.renderTrigger  Trigger content renderer.
-   * @param {Function} config.renderPopover  Popover content renderer.
-   * @return {JSX.Element}                    Control markup.
+   * @param {KeyboardEvent} event Keyboard event.
+   */
+  const handleOptionListKeyDown = (event) => {
+    const navigationKeys = ['ArrowDown', 'ArrowUp', 'Home', 'End'];
+    if (!navigationKeys.includes(event.key)) {
+      return;
+    }
+
+    const options = Array.from(
+      event.currentTarget.querySelectorAll('[role="option"]'),
+    );
+    if (!options.length) {
+      return;
+    }
+
+    event.preventDefault();
+    const currentIndex = options.indexOf(
+      event.currentTarget.ownerDocument.activeElement,
+    );
+    let nextIndex = 0;
+
+    if (event.key === 'End') {
+      nextIndex = options.length - 1;
+    } else if (event.key === 'Home') {
+      nextIndex = 0;
+    } else if (event.key === 'ArrowUp') {
+      nextIndex =
+        currentIndex <= 0 ? options.length - 1 : currentIndex - 1;
+    } else {
+      nextIndex = (currentIndex + 1) % options.length;
+    }
+
+    options[nextIndex].focus();
+  };
+
+  /**
+   * Render a select-style filter with a rich, vertical option list.
+   *
+   * @param {Object}   config                  Control configuration.
+   * @param {string}   config.filterType       Filter type.
+   * @param {string}   config.tooltipLabel     Tooltip label.
+   * @param {string}   config.listLabel        Accessible option-list label.
+   * @param {Object}   config.activeValue      Active filter value.
+   * @param {Array}    config.options          Available option items.
+   * @param {Object}   config.triggerRef       Trigger ref.
+   * @param {Function} config.renderTrigger    Trigger content renderer.
+   * @param {Function} config.renderOption     Option content renderer.
+   * @param {Function} config.getOptionKey     Option key resolver.
+   * @param {Function} config.isOptionSelected Selected-state resolver.
+   * @param {Function} config.onSelectOption   Option selection callback.
+   * @return {JSX.Element}                       Control markup.
    */
   const renderFilterControl = ({
     filterType,
     tooltipLabel,
+    listLabel,
     activeValue,
-    hasOptionItems,
+    options,
     triggerRef,
     renderTrigger,
-    renderPopover,
+    renderOption,
+    getOptionKey,
+    isOptionSelected,
+    onSelectOption,
   }) => {
     const isOpen = openPopoverType === filterType;
+    const listId = `alpaca-filter-control-list-${filterType}`;
 
     return (
       <div
-        className={`alpaca-board-filter-control ${activeValue ? 'is-active-filter alpaca-board-control' : ''}`}
+        className={`alpaca-board-filter-control ${filterType === 'deadline' ? 'alpaca-deadline-filter-control' : ''} ${activeValue ? 'is-active-filter' : ''} ${isOpen ? 'is-open' : ''}`}
       >
         <Tooltip text={tooltipLabel}>
           <button
@@ -262,11 +314,20 @@ function BoardFilterControl({
                 previousType === filterType ? '' : filterType,
               )
             }
+            onKeyDown={(event) => {
+              if (!isOpen && ['ArrowDown', 'ArrowUp'].includes(event.key)) {
+                event.preventDefault();
+                setOpenPopoverType(filterType);
+              }
+            }}
             ref={triggerRef}
             aria-expanded={isOpen}
-            aria-haspopup="dialog"
+            aria-haspopup="listbox"
+            aria-controls={isOpen ? listId : undefined}
           >
-            {renderTrigger(activeValue)}
+            <span className="alpaca-filter-control-trigger-value">
+              {renderTrigger(activeValue)}
+            </span>
           </button>
         </Tooltip>
 
@@ -278,6 +339,7 @@ function BoardFilterControl({
               event.stopPropagation();
               onClearFilter(filterType);
               setOpenPopoverType('');
+              triggerRef.current?.focus();
             }}
             aria-label={__('Clear filter', 'alpaca-issue-tracker')}
           >
@@ -292,23 +354,61 @@ function BoardFilterControl({
             className="alpaca-filter-control-popover"
             onClose={() => setOpenPopoverType('')}
             onFocusOutside={() => setOpenPopoverType('')}
-            onEscape={() => setOpenPopoverType('')}
+            onEscape={() => {
+              setOpenPopoverType('');
+              triggerRef.current?.focus();
+            }}
             focusOnMount={false}
             animate={false}
           >
-            <div
-              className="alpaca-filter-control-popover-content"
-              data-alpaca-filter-trigger-width={triggerRef.current.getBoundingClientRect().width}
-            >
-              {!hasOptionItems ? (
-                <p className="alpaca-filter-control-empty">
+            <div className="alpaca-filter-control-popover-content">
+              {options.length ? (
+                <div
+                  id={listId}
+                  className="alpaca-filter-control-option-list"
+                  role="listbox"
+                  aria-label={listLabel}
+                  tabIndex={-1}
+                  onKeyDown={handleOptionListKeyDown}
+                >
+                  {options.map((option) => {
+                    const selected = isOptionSelected(option, activeValue);
+
+                    return (
+                      <button
+                        type="button"
+                        key={getOptionKey(option)}
+                        className="alpaca-filter-control-option"
+                        role="option"
+                        aria-selected={selected}
+                        tabIndex={-1}
+                        onClick={() => {
+                          onSelectOption(option);
+                          setOpenPopoverType('');
+                          triggerRef.current?.focus();
+                        }}
+                      >
+                        <span className="alpaca-filter-control-option-content">
+                          {renderOption(option)}
+                        </span>
+                        {selected ? (
+                          <span
+                            className="dashicons dashicons-yes alpaca-filter-control-option-check"
+                            aria-hidden="true"
+                          />
+                        ) : null}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p className="alpaca-filter-control-empty" role="status">
                   {__(
                     'No options found on board cards.',
                     'alpaca-issue-tracker',
                   )}
                 </p>
-              ) : null}
-              {hasOptionItems ? renderPopover() : null}
+              )}
             </div>
           </Popover>
         ) : null}
@@ -321,201 +421,140 @@ function BoardFilterControl({
       {renderFilterControl({
         filterType: 'label',
         tooltipLabel: __('Label', 'alpaca-issue-tracker'),
+        listLabel: __('Labels', 'alpaca-issue-tracker'),
         activeValue: activeLabelFilter,
-        hasOptionItems: hasLabelOptions,
+        options: labels,
         triggerRef: labelTriggerRef,
         renderTrigger: renderLabelTriggerLabel,
-        renderPopover: () => (
-          <section className="alpaca-filter-control-section">
-            <h3 className="alpaca-filter-control-section-title">
-              {__('Labels', 'alpaca-issue-tracker')}
-            </h3>
-            <div className="alpaca-filter-control-inline-list">
-              {labels.map((label) => (
-                <button
-                  type="button"
-                  key={
-                    [label.termId, label.slug, label.name]
-                      .filter(Boolean)
-                      .join('-') || label.name
-                  }
-                  className="alpaca-filter-control-option"
-                  onClick={() => {
-                    onSetFilter({
-                      filterType: 'label',
-                      termId: label.termId,
-                      slug: label.slug,
-                      name: label.name,
-                      color: label.color,
-                    });
-                    setOpenPopoverType('');
-                  }}
-                >
-                  <span
-                    className="alpaca-label-pill"
-                    style={{
-                      backgroundColor: normalizeLabelColor(label.color),
-                      color: '#fff',
-                    }}
-                  >
-                    {label.name || label.slug || label.termId}
-                  </span>
-                </button>
-              ))}
-            </div>
-          </section>
+        getOptionKey: (label) =>
+          [label.termId, label.slug, label.name].filter(Boolean).join('-') ||
+          label.name,
+        isOptionSelected: (label, activeValue) =>
+          (label.termId &&
+            activeValue?.termId &&
+            String(label.termId) === String(activeValue.termId)) ||
+          (label.slug && activeValue?.slug && label.slug === activeValue.slug) ||
+          (!label.termId &&
+            !activeValue?.termId &&
+            !label.slug &&
+            !activeValue?.slug &&
+            label.name === activeValue?.name),
+        renderOption: (label) => (
+          <span
+            className="alpaca-label-pill"
+            style={{
+              backgroundColor: normalizeLabelColor(label.color),
+              color: '#fff',
+            }}
+          >
+            {label.name || label.slug || label.termId}
+          </span>
         ),
+        onSelectOption: (label) => {
+          onSetFilter({
+            filterType: 'label',
+            termId: label.termId,
+            slug: label.slug,
+            name: label.name,
+            color: label.color,
+          });
+        },
       })}
 
       {renderFilterControl({
         filterType: 'assignee',
         tooltipLabel: __('Assignee', 'alpaca-issue-tracker'),
+        listLabel: __('Assignees', 'alpaca-issue-tracker'),
         activeValue: activeAssigneeFilter,
-        hasOptionItems: hasAssigneeOptions,
+        options: assignees,
         triggerRef: assigneeTriggerRef,
         renderTrigger: renderAssigneeTriggerLabel,
-        renderPopover: () => (
-          <section className="alpaca-filter-control-section">
-            <h3 className="alpaca-filter-control-section-title">
-              {__('Assignees', 'alpaca-issue-tracker')}
-            </h3>
-            <div className="alpaca-filter-control-inline-list">
-              {assignees.map((assignee) => (
-                <button
-                  type="button"
-                  key={assignee.id}
-                  className="alpaca-filter-control-option alpaca-filter-control-assignee-option"
-                  onClick={() => {
-                    onSetFilter({
-                      filterType: 'assignee',
-                      id: assignee.id,
-                      displayName: getAssigneeDisplayName(assignee),
-                      avatar: assignee.avatar,
-                    });
-                    setOpenPopoverType('');
-                  }}
-                >
-                  <span className="alpaca-user alpaca-flex-align">
-                    {assignee.avatar ? (
-                      <span className="alpaca-user-avatar">
-                        <img src={assignee.avatar} alt="" aria-hidden="true" />
-                      </span>
-                    ) : null}
-                    <span className="alpaca-user-name">
-                      {getAssigneeDisplayName(assignee) ||
-                        __('Assignee', 'alpaca-issue-tracker')}
-                    </span>
-                  </span>
-                </button>
-              ))}
-            </div>
-          </section>
+        getOptionKey: (assignee) => assignee.id,
+        isOptionSelected: (assignee, activeValue) =>
+          String(assignee.id) === String(activeValue?.id),
+        renderOption: (assignee) => (
+          <span className="alpaca-filter-control-assignee-option">
+            {assignee.avatar ? (
+              <img
+                className="alpaca-filter-control-avatar"
+                src={assignee.avatar}
+                alt=""
+                aria-hidden="true"
+              />
+            ) : (
+              <Icon
+                name="person"
+                className="alpaca-filter-control-icon"
+                aria-hidden="true"
+              />
+            )}
+            <span>
+              {getAssigneeDisplayName(assignee) ||
+                __('Assignee', 'alpaca-issue-tracker')}
+            </span>
+          </span>
         ),
+        onSelectOption: (assignee) => {
+          onSetFilter({
+            filterType: 'assignee',
+            id: assignee.id,
+            displayName: getAssigneeDisplayName(assignee),
+            avatar: assignee.avatar,
+          });
+        },
       })}
 
-      {hasDeadlineControl ? (
-        <div
-          className={`alpaca-board-filter-control alpaca-deadline-filter-control ${showActiveDeadlineChrome ? 'is-active-filter alpaca-board-control' : ''}`}
-        >
-          <Tooltip text={__('Due Date', 'alpaca-issue-tracker')}>
-            <button
-              type="button"
-              className={`alpaca-filter-control-trigger alpaca-board-control ${isDeadlineOpen ? 'is-open' : ''}`}
-              onClick={() =>
-                setOpenPopoverType((previousType) =>
-                  previousType === 'deadline' ? '' : 'deadline',
-                )
-              }
-              ref={deadlineTriggerRef}
-              aria-expanded={isDeadlineOpen}
-              aria-haspopup="dialog"
-            >
-              {showActiveDeadlineChrome ? (
-                <span className="alpaca-filter-control-current alpaca-filter-control-current-text">
-                  {currentDeadlineLabel}
-                </span>
-              ) : (
-                <span className="alpaca-filter-control-trigger-content">
-                  <span
-                    className="dashicons dashicons-calendar-alt alpaca-filter-control-icon"
-                    aria-hidden="true"
-                  />
-                  <span>{__('Due Date', 'alpaca-issue-tracker')}</span>
-                </span>
-              )}
-            </button>
-          </Tooltip>
-
-          {showActiveDeadlineChrome ? (
-            <button
-              type="button"
-              className="alpaca-filter-control-clear"
-              onClick={(event) => {
-                event.stopPropagation();
-                onClearFilter('deadline');
-                setOpenPopoverType('');
-              }}
-              aria-label={__('Reset deadline filter', 'alpaca-issue-tracker')}
-            >
-              <span className="dashicons dashicons-no-alt" aria-hidden="true" />
-            </button>
-          ) : null}
-
-          {isDeadlineOpen && deadlineTriggerRef.current ? (
-            <Popover
-              anchor={deadlineTriggerRef.current}
-              position="bottom left"
-              className="alpaca-filter-control-popover alpaca-deadline-filter-popover"
-              onClose={() => setOpenPopoverType('')}
-              onFocusOutside={() => setOpenPopoverType('')}
-              onEscape={() => setOpenPopoverType('')}
-              focusOnMount={false}
-              animate={false}
-            >
-              <div
-                className="alpaca-filter-control-popover-content"
-                data-alpaca-filter-trigger-width={deadlineTriggerRef.current.getBoundingClientRect().width}
-              >
-                <section className="alpaca-filter-control-section">
-                  <h3 className="alpaca-filter-control-section-title">
-                    {__('Deadline state', 'alpaca-issue-tracker')}
-                  </h3>
-                  <ToggleGroupControl
-                    label={__('Show cards that are', 'alpaca-issue-tracker')}
-                    value={
-                      activeDeadlineFilter ? activeDeadlineFilter.state : ''
-                    }
-                    __nextHasNoMarginBottom
-                    __next40pxDefaultSize
-                    onChange={(value) => {
-                      onSetFilter({
-                        filterType: 'deadline',
-                        state: value || '',
-                      });
-                      setOpenPopoverType('');
-                    }}
-                    isBlock
-                    hideLabelFromVision
-                  >
-                    <ToggleGroupControlOption
-                      value="soon"
-                      label={__('Soon', 'alpaca-issue-tracker')}
-                    />
-                    <ToggleGroupControlOption
-                      value="today"
-                      label={__('Today', 'alpaca-issue-tracker')}
-                    />
-                    <ToggleGroupControlOption
-                      value="late"
-                      label={__('Late', 'alpaca-issue-tracker')}
-                    />
-                  </ToggleGroupControl>
-                </section>
-              </div>
-            </Popover>
-          ) : null}
-        </div>
-      ) : null}
+      {renderFilterControl({
+        filterType: 'deadline',
+        tooltipLabel: __('Due Date', 'alpaca-issue-tracker'),
+        listLabel: __('Deadline state', 'alpaca-issue-tracker'),
+        activeValue: activeDeadlineFilter,
+        options: deadlineOptions,
+        triggerRef: deadlineTriggerRef,
+        renderTrigger: (activeValue) =>
+          activeValue ? (
+            <>
+              {currentDeadlineOption ? (
+                <Icon
+                  name={currentDeadlineOption.icon}
+                  className="alpaca-filter-control-deadline-icon"
+                  aria-hidden="true"
+                />
+              ) : null}
+              <span className="alpaca-filter-control-current-text">
+                {resolvedDeadlineLabel}
+              </span>
+            </>
+          ) : (
+            <>
+              <Icon
+                name="calendar"
+                className="alpaca-filter-control-icon"
+                aria-hidden="true"
+              />
+              <span>{__('Due Date', 'alpaca-issue-tracker')}</span>
+            </>
+          ),
+        getOptionKey: (option) => option.state,
+        isOptionSelected: (option, activeValue) =>
+          option.state === activeValue?.state,
+        renderOption: (option) => (
+          <>
+            <Icon
+              name={option.icon}
+              className="alpaca-filter-control-deadline-icon"
+              aria-hidden="true"
+            />
+            <span>{option.label}</span>
+          </>
+        ),
+        onSelectOption: (option) => {
+          onSetFilter({
+            filterType: 'deadline',
+            state: option.state,
+          });
+        },
+      })}
     </>,
     mountNode,
   );

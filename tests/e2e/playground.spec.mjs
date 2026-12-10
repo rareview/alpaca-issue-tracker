@@ -807,7 +807,7 @@ for (const target of selectedTargets) {
         await page
           .getByRole('button', { name: 'Due Date', exact: true })
           .click();
-        await page.getByRole('radio', { name: 'Soon', exact: true }).click();
+        await page.getByRole('option', { name: 'Soon', exact: true }).click();
         const visibleCards = page.locator(
           '#project-board .alpaca-item[draggable="true"]:visible',
         );
