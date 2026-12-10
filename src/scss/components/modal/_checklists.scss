@@ -362,11 +362,6 @@
 
     &:checked + .components-checkbox-control__checked {
       color: var(--alpaca-text-on-accent, #fff);
-      fill: var(--alpaca-text-on-accent, #fff);
-
-      path {
-        fill: var(--alpaca-text-on-accent, #fff);
-      }
     }
 
     &:focus-visible {
