@@ -2,12 +2,87 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   findNewInboxNotification,
+  getPlaygroundCheckId,
   runPlaygroundChecks,
+  selectPlaygroundChecks,
 } from './playground-checks.mjs';
 
 const eventFamilyKey = 'event_family';
 const eventLabelKey = 'event_label';
 const commentRawKey = 'comment_raw';
+
+test('selects multiple checks and shared prerequisites once in registration order', () => {
+  const setup = { label: 'Board setup' };
+  const unrelated = { label: 'Unrelated check' };
+  const create = { label: 'Create item' };
+  const rename = { label: 'Rename item', requires: [create] };
+  const verify = { label: 'Verify item', requires: [create, rename] };
+  const remove = { label: 'Delete item', requires: [create] };
+  const checks = [setup, unrelated, create, rename, verify, remove];
+
+  assert.deepEqual(
+    selectPlaygroundChecks(
+      checks,
+      [
+        getPlaygroundCheckId(remove.label),
+        getPlaygroundCheckId(verify.label),
+        getPlaygroundCheckId(verify.label),
+      ],
+      setup,
+    ),
+    [setup, create, rename, verify, remove],
+  );
+  assert.equal(selectPlaygroundChecks(checks, [], setup), checks);
+  assert.equal(getPlaygroundCheckId(verify.label).length, 6);
+});
+
+test('rejects unknown IDs, duplicate labels, and invalid prerequisites', () => {
+  const setup = { label: 'Setup' };
+  const missing = { label: 'Missing' };
+  const check = { label: 'Check', requires: [missing] };
+
+  assert.throws(
+    () =>
+      selectPlaygroundChecks(
+        [setup],
+        [getPlaygroundCheckId(setup.label), '012345'],
+        setup,
+      ),
+    /No Playground check has ID/,
+  );
+  assert.throws(
+    () => selectPlaygroundChecks([setup, { label: 'Setup' }], [], setup),
+    /Duplicate Playground check ID/,
+  );
+  assert.throws(
+    () =>
+      selectPlaygroundChecks(
+        [{ label: 'Collision check 115' }, { label: 'Collision check 1302' }],
+        [],
+        setup,
+      ),
+    /Duplicate Playground check ID af4a60/,
+  );
+  assert.throws(
+    () =>
+      selectPlaygroundChecks(
+        [setup, check],
+        [getPlaygroundCheckId(check.label)],
+        setup,
+      ),
+    /unregistered prerequisite/,
+  );
+  check.requires = [check];
+  assert.throws(
+    () =>
+      selectPlaygroundChecks(
+        [setup, check],
+        [getPlaygroundCheckId(check.label)],
+        setup,
+      ),
+    /Circular Playground check prerequisites/,
+  );
+});
 
 test('blocks failed and transitively blocked prerequisites without stopping independent checks', async () => {
   const create = { label: 'Create checklist item' };

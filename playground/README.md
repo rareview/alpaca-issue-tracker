@@ -15,6 +15,10 @@ When WordPress does not offer a beta or release candidate, **Beta and latest sta
 
 If a check requires an earlier check that failed, it is reported as blocked instead of as another failure. Independent checks still run.
 
+Failed checks have a six-character ID in the failure table and detailed report. Rerun one or more with `npm run playground:test 012345 abcdef`, replacing the example IDs with the reported values. The command still prepares a fresh Playground and runs the board setup and any transitive prerequisites, but skips unrelated checks. Choose the same WordPress target as the failure, and supply the same `--extension` options for extension checks. Options can also be passed non-interactively, for example `npm run playground:test -- 012345 abcdef --source=current --wp=stable`. IDs are derived from check descriptions, so renaming a check changes its ID. If two descriptions produce the same ID, the suite reports the collision rather than selecting the wrong check.
+
+Failed check IDs and descriptions are saved on this machine in `~/.alpaca-issue-tracker/playground-failures.json`. When failures are recorded, interactive runs without explicit IDs offer all tests (the default), all recent failures, or one specific failure. Otherwise, the command reports that there are no recent failures and runs all tests. The test plan shows the chosen checks and notes when prerequisites are included. Failures accumulate across runs; a successful targeted rerun does not clear them. A complete run of all checks for the selected WordPress targets and loaded extensions clears the history only when every check passes. Non-interactive runs without IDs still run all checks. Supply the original `--extension` options when rerunning extension failures.
+
 The GitHub option defaults to `main` and accepts any branch name, including names with slashes. It uses Playground's `git:directory` resource to fetch the source and requires Composer, PHP, npm, and network access. Because the repository does not track the compiled assets, the command installs the selected branch's dependencies, lints it, and builds its ZIP in a temporary directory, which is removed after the run. The browser checks and fixtures still come from the local checkout.
 
 Downstream plugins can add checks with one or more local ESM modules:
@@ -46,7 +50,7 @@ export function registerChecks({ check, expect }) {
 }
 ```
 
-Pass `--extension` more than once to load multiple modules. Each module must export synchronous `registerChecks({ check, expect })`; `configurePlayground` is optional and may be asynchronous. A check callback receives `{ page, state, target, playground }`.
+Pass `--extension` more than once to load multiple modules. Each module must export synchronous `registerChecks({ check, expect })`; `configurePlayground` is optional and may be asynchronous. A check callback receives `{ page, state, target, playground }`. Checks that depend on other extension checks must pass their returned definitions as the third argument, for example `check('Verify item', callback, [createItem])`, so targeted reruns include the necessary prerequisites. Check descriptions must be unique.
 
 The minimal example at `tests/e2e/extension-hook-example.mjs` can be loaded with `--extension=tests/e2e/extension-hook-example.mjs` to verify the hook and see the extra progress step.
 
