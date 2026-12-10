@@ -350,7 +350,7 @@ function BoardFilterControl({
         {isOpen && triggerRef.current ? (
           <Popover
             anchor={triggerRef.current}
-            position="bottom left"
+            placement="bottom-start"
             className="alpaca-filter-control-popover"
             onClose={() => setOpenPopoverType('')}
             onFocusOutside={() => setOpenPopoverType('')}

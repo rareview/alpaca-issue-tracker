@@ -372,6 +372,90 @@ for (const target of selectedTargets) {
       },
     );
 
+    check(
+      'Board filter menus align with their triggers',
+      async ({ page }) => {
+        const viewport = page.viewportSize();
+        const originalDirection = await page.evaluate(() =>
+          document.documentElement.getAttribute('dir'),
+        );
+        await page.setViewportSize({ width: 1600, height: 900 });
+
+        try {
+          for (const direction of ['ltr', 'rtl']) {
+            await page.evaluate((value) => {
+              document.documentElement.setAttribute('dir', value);
+            }, direction);
+            for (const name of ['Label', 'Assignee', 'Due Date']) {
+              const trigger = page.getByRole('button', { name, exact: true });
+              await trigger.click();
+              const popover = page.locator(
+                '.alpaca-filter-control-popover .components-popover__content',
+              );
+              await expect(popover).toBeVisible();
+              const option = popover
+                .locator('.alpaca-filter-control-option-content')
+                .first();
+              await expect(option).toBeVisible();
+              const triggerBox = await trigger.boundingBox();
+              const triggerContentBox = await trigger
+                .locator('.alpaca-filter-control-trigger-value')
+                .boundingBox();
+              const popoverBox = await popover.boundingBox();
+              const optionBox = await option.boundingBox();
+              expect(triggerBox).not.toBeNull();
+              expect(triggerContentBox).not.toBeNull();
+              expect(popoverBox).not.toBeNull();
+              expect(optionBox).not.toBeNull();
+              const start = (box) =>
+                direction === 'rtl' ? box.x + box.width : box.x;
+              expect(
+                Math.abs(start(triggerBox) - start(popoverBox)),
+              ).toBeLessThanOrEqual(2);
+              expect(
+                Math.abs(start(triggerContentBox) - start(optionBox)),
+              ).toBeLessThanOrEqual(2);
+              await page.keyboard.press('Escape');
+            }
+          }
+        } finally {
+          await page.evaluate((value) => {
+            if (value === null) {
+              document.documentElement.removeAttribute('dir');
+            } else {
+              document.documentElement.setAttribute('dir', value);
+            }
+          }, originalDirection);
+          if (viewport) {
+            await page.setViewportSize(viewport);
+          }
+        }
+      },
+      [boardReady],
+    );
+
+    check(
+      'Deadline menu icons match the selected indicator',
+      async ({ page }) => {
+        await page.getByRole('button', { name: 'Due Date', exact: true }).click();
+        const option = page.getByRole('option', { name: 'Soon', exact: true });
+        const menuIcon = option.locator('.alpaca-filter-control-deadline-icon');
+        const menuColor = await menuIcon.evaluate(
+          (icon) => getComputedStyle(icon).color,
+        );
+        await option.click();
+        const trigger = page.getByRole('button', { name: 'Soon', exact: true });
+        await page.mouse.move(0, 0);
+        await trigger.evaluate((element) => element.blur());
+        const selectedIcon = trigger.locator(
+          '.alpaca-filter-control-deadline-icon',
+        );
+        await expect(selectedIcon).toHaveCSS('color', menuColor);
+        await page.getByRole('button', { name: 'Clear filter' }).click();
+      },
+      [boardReady],
+    );
+
     const boardRest = check(
       'Board REST endpoint returns an array of columns',
       async ({ page, state }) => {
