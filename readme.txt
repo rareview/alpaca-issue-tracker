@@ -113,6 +113,7 @@ Alpaca Issue Tracker includes runtime copies or bundled output from the followin
 
 * Bowser - MIT license - https://github.com/bowser-js/bowser
 * DOMPurify - MPL-2.0 option from `(MPL-2.0 OR Apache-2.0)` - https://github.com/cure53/DOMPurify
+* Lucide icons - ISC license - https://lucide.dev/ (see `THIRD-PARTY-NOTICES.txt`)
 * Marked - MIT license - https://marked.js.org/
 * PrismJS - MIT license - https://prismjs.com/
 * PropTypes - MIT license - https://github.com/facebook/prop-types
