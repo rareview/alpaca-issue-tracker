@@ -4,6 +4,7 @@ const { spawnSync } = require('node:child_process');
 const test = require('node:test');
 
 const script = path.join(__dirname, '..', 'scripts', 'playground-test.js');
+const { chooseFailedChecks } = require('../scripts/playground-test');
 
 /**
  * Run the Playground command without launching browser checks.
@@ -18,6 +19,92 @@ function runPlaygroundTest(args, nodeOptions = []) {
     env: { ...process.env, CI: '1' },
   });
 }
+
+test('offers all, recent, and individual failures with all as the default', async () => {
+  const failures = [
+    { id: '012345', label: 'First check' },
+    { id: 'abcdef', label: 'Second check' },
+  ];
+  const cancelled = Symbol('cancelled');
+  let choice;
+  const prompts = {
+    select: async ({ options, initialValue }) => {
+      assert.equal(initialValue, 'all');
+      assert.deepEqual(
+        options.map(({ value }) => value),
+        ['all', 'recent', '012345', 'abcdef'],
+      );
+      assert.equal(options[2].label, '012345 - First check');
+      return choice;
+    },
+    isCancel: (value) => value === cancelled,
+  };
+  for (const [value, expected] of [
+    ['all', { checkIds: [], plan: 'All tests' }],
+    [
+      'recent',
+      {
+        checkIds: ['012345', 'abcdef'],
+        plan: 'Recent failures (including prerequisites)\n  012345 - First check\n  abcdef - Second check',
+      },
+    ],
+    [
+      'abcdef',
+      {
+        checkIds: ['abcdef'],
+        plan: 'abcdef - Second check (including prerequisites)',
+      },
+    ],
+    [cancelled, cancelled],
+  ]) {
+    choice = value;
+    assert.deepEqual(await chooseFailedChecks(prompts, failures), expected);
+  }
+});
+
+test('reports no recent failures without prompting for a choice', async () => {
+  const messages = [];
+  const prompts = {
+    log: {
+      info: (message) => messages.push(message),
+    },
+  };
+  assert.deepEqual(await chooseFailedChecks(prompts, []), {
+    checkIds: [],
+    plan: 'All tests',
+  });
+  assert.deepEqual(messages, ['No recent test failures recorded.']);
+});
+
+test('validates positional check IDs before preparing Playground', () => {
+  for (const args of [['invalid'], ['012345', 'abcdef123456']]) {
+    const result = runPlaygroundTest(args);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /6-character check IDs/);
+    assert.doesNotMatch(result.stderr, /\x1b\[/);
+  }
+  const result = runPlaygroundTest(['012345', 'abcdef', '--source=invalid']);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Invalid --source value/);
+});
+
+test('renders the final error in bold red on an interactive terminal', () => {
+  const fakeTerminal = `
+    for (const stream of [process.stdin, process.stdout, process.stderr]) {
+      Object.defineProperty(stream, 'isTTY', { value: true });
+    }
+    delete process.env.NO_COLOR;
+    process.env.FORCE_COLOR = '1';
+  `;
+  const result = runPlaygroundTest(
+    ['invalid'],
+    ['--import', 'data:text/javascript,' + encodeURIComponent(fakeTerminal)],
+  );
+
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /\x1b\[31m/);
+  assert.match(result.stderr, /\x1b\[1mPlayground tests failed:/);
+});
 
 test('accepts a GitHub branch containing a slash', () => {
   const result = runPlaygroundTest([
@@ -147,6 +234,26 @@ test('the launcher reports the skipped beta and prepares only stable', () => {
 
   assert.equal(result.status, 1);
   assert.match(result.stdout, /WordPress: latest stable\n/);
+  assert.match(result.stdout, /Tests: All tests\n/);
   assert.match(result.stdout, /Skipped beta:/);
+  assert.match(result.stderr, /Test stopped before downloading the plugin ZIP/);
+});
+
+test('the launcher includes explicitly selected IDs in the test plan', () => {
+  const stopDownload = `
+    globalThis.fetch = async () => {
+      throw new Error('Test stopped before downloading the plugin ZIP');
+    };
+  `;
+  const result = runPlaygroundTest(
+    ['012345', 'abcdef', '--source=release', '--wp=stable'],
+    ['--import', 'data:text/javascript,' + encodeURIComponent(stopDownload)],
+  );
+
+  assert.equal(result.status, 1);
+  assert.match(
+    result.stdout,
+    /Tests: Selected IDs: 012345, abcdef \(including prerequisites\)/,
+  );
   assert.match(result.stderr, /Test stopped before downloading the plugin ZIP/);
 });

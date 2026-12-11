@@ -3,7 +3,9 @@ import { runCLI } from '@wp-playground/cli';
 import { pathToFileURL } from 'node:url';
 import {
   findNewInboxNotification,
+  getPlaygroundCheckId,
   runPlaygroundChecks,
+  selectPlaygroundChecks,
 } from './playground-checks.mjs';
 
 const pluginPath = process.env.ALPACA_E2E_PLUGIN_PATH;
@@ -11,6 +13,7 @@ const fixturePath = process.env.ALPACA_E2E_FIXTURE_PATH;
 const extensionModulePaths = JSON.parse(
   process.env.ALPACA_E2E_EXTENSION_MODULES || '[]',
 );
+const selectedCheckIds = JSON.parse(process.env.ALPACA_E2E_CHECK_IDS || '[]');
 const selectedTargets = (process.env.ALPACA_E2E_WORDPRESS_TARGETS || '')
   .split(',')
   .filter(Boolean);
@@ -26,6 +29,12 @@ if (
   extensionModulePaths.some((modulePath) => typeof modulePath !== 'string')
 ) {
   throw new Error('Playground extension modules must be a JSON string array.');
+}
+if (
+  !Array.isArray(selectedCheckIds) ||
+  selectedCheckIds.some((id) => typeof id !== 'string')
+) {
+  throw new Error('Playground check IDs must be a JSON string array.');
 }
 
 async function openFixtureIssue(page) {
@@ -668,6 +677,7 @@ for (const target of selectedTargets) {
       async ({ state }) => {
         expect(state.pageErrors).toEqual([]);
       },
+      [...checks],
     );
 
     check(
@@ -1410,7 +1420,7 @@ for (const target of selectedTargets) {
           }
         }
       },
-      [datapointsRecorded],
+      [datapointsDisabled],
     );
 
     check(
@@ -1461,6 +1471,10 @@ for (const target of selectedTargets) {
       },
     );
 
+    check('Temporary test: intentional failure', async () => {
+      throw new Error('This temporary check fails intentionally.');
+    });
+
     for (const extensionModule of extensionModules) {
       const result = extensionModule.registerChecks({
         check,
@@ -1474,19 +1488,25 @@ for (const target of selectedTargets) {
       }
     }
 
+    const selectedChecks = selectPlaygroundChecks(
+      checks,
+      selectedCheckIds,
+      boardReady,
+    );
+
     test(
       'board, REST permissions, issue details, and drag-and-drop work',
       {
         annotation: {
           type: 'playground-progress-total',
-          description: String(checks.length),
+          description: String(selectedChecks.length),
         },
       },
       async ({ page }) => {
         const state = { notificationBaselines: new Map(), pageErrors: [] };
         page.on('pageerror', (error) => state.pageErrors.push(error.message));
 
-        const { failures, blocked } = await runPlaygroundChecks(checks, {
+        const { failures, blocked } = await runPlaygroundChecks(selectedChecks, {
           runCheck: ({ label, run }) =>
             test.step(label, () => run({ page, state, target, playground })),
           skipCheck: (label, blockedBy) =>
@@ -1515,7 +1535,7 @@ for (const target of selectedTargets) {
                   )}`
                 : '';
 
-              return `- ${label}: ${summary}${recoverySummary}\n  Check error:\n${verboseError}${verboseRecoveryError}`;
+              return `- [${getPlaygroundCheckId(label)}] ${JSON.stringify(label)}: ${summary}${recoverySummary}\n  Check error:\n${verboseError}${verboseRecoveryError}`;
             })
             .join('\n');
           const blockedDetails = blocked
@@ -1533,7 +1553,7 @@ for (const target of selectedTargets) {
             failures.flatMap(({ error, recoveryError }) =>
               recoveryError ? [error, recoveryError] : [error],
             ),
-            `${failures.length} of ${checks.length} Playground checks failed:\n${failureDetails}${blockedSummary}`,
+            `${failures.length} of ${selectedChecks.length} Playground checks failed:\n${failureDetails}${blockedSummary}`,
           );
         }
       },

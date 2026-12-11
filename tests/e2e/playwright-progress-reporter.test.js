@@ -5,6 +5,7 @@ const path = require('node:path');
 const test = require('node:test');
 
 const PlaygroundProgressReporter = require('../../scripts/playwright-progress-reporter');
+const { readFailures } = require('../../scripts/playground-failure-history');
 
 test('shows only the total elapsed time before the progress label', () => {
   const originalNow = Date.now;
@@ -13,6 +14,9 @@ test('shows only the total elapsed time before the progress label', () => {
   const originalWrite = process.stdout.write;
   const progressOutput = [];
   const output = [];
+  const historyDirectory = fs.mkdtempSync(
+    path.join(os.tmpdir(), 'playground-history-test-'),
+  );
   let now = 1000;
   let tick;
 
@@ -29,6 +33,8 @@ test('shows only the total elapsed time before the progress label', () => {
 
   try {
     const reporter = new PlaygroundProgressReporter();
+    reporter.failureHistoryPath = path.join(historyDirectory, 'history.json');
+    reporter.selectedCheckIds = [];
     reporter.isInteractive = true;
     reporter.writeLine = (line) => output.push(line);
     const playwrightTest = {
@@ -92,6 +98,7 @@ test('shows only the total elapsed time before the progress label', () => {
     process.stdout.write = originalWrite;
     global.setInterval = originalSetInterval;
     global.clearInterval = originalClearInterval;
+    fs.rmSync(historyDirectory, { recursive: true, force: true });
   }
 });
 
@@ -104,11 +111,11 @@ test('prints failed checks in a table and saves verbose details', () => {
   const error = new Error(
     [
       '2 of 3 Playground checks failed:',
-      '- Board card is visible: Timed out after 10000ms',
+      '- [012345] "Board: card is visible": Timed out after 10000ms',
       '  Check error:',
       '    Error: expect(locator).toBeVisible()',
       '    Call log: locator was not found',
-      '- REST permission is denied: Expected HTTP 403, received 200',
+      '- [abcdef] "REST permission is denied": Expected HTTP 403, received 200',
       '  Check error:',
       '    Error: expected 403',
     ].join('\n'),
@@ -126,6 +133,11 @@ test('prints failed checks in a table and saves verbose details', () => {
     reporter.isInteractive = false;
     reporter.writeLine = (line) => output.push(line);
     reporter.failureLogDirectory = failureLogDirectory;
+    reporter.failureHistoryPath = path.join(
+      failureLogDirectory,
+      '.history',
+      'history.json',
+    );
     reporter.runOptions = [
       'Alpaca: Current local codebase (version 2.0.0)',
       'WordPress: beta',
@@ -145,13 +157,21 @@ test('prints failed checks in a table and saves verbose details', () => {
     reporter.onEnd({ status: 'failed' });
 
     assert.ok(output.some((line) => line === 'Failed checks:'));
-    assert.ok(output.some((line) => line.includes('Board card is visible')));
+    assert.ok(output.some((line) => line.includes('Board: card is visible')));
     assert.ok(
       output.some((line) => line.includes('REST permission is denied')),
     );
     assert.ok(output.some((line) => line.includes('10000ms')));
+    assert.ok(output.some((line) => line.includes('012345')));
+    assert.ok(
+      output.some((line) =>
+        line.includes('npm run playground:test <ID> [ID ...]'),
+      ),
+    );
 
-    const reportName = fs.readdirSync(failureLogDirectory)[0];
+    const reportName = fs
+      .readdirSync(failureLogDirectory)
+      .find((name) => name.startsWith('playground-test-'));
     assert.match(reportName, /^playground-test-.*\.txt$/);
     const report = fs.readFileSync(
       path.join(failureLogDirectory, reportName),
@@ -162,8 +182,13 @@ test('prints failed checks in a table and saves verbose details', () => {
       /Run options:\nAlpaca: Current local codebase \(version 2\.0\.0\)\nWordPress: beta\nBrowser: headless/,
     );
     assert.match(report, /Call log: locator was not found/);
+    assert.match(report, /\[012345\] "Board: card is visible"/);
     assert.match(report, /Error: expected 403/);
     assert.doesNotMatch(report, /Duration:/);
+    assert.deepEqual(readFailures(reporter.failureHistoryPath), [
+      { id: '012345', label: 'Board: card is visible' },
+      { id: 'abcdef', label: 'REST permission is denied' },
+    ]);
   } finally {
     fs.rmSync(failureLogDirectory, { recursive: true, force: true });
   }
@@ -250,4 +275,84 @@ test('reports a blocked check as skipped rather than passed', () => {
   assert.match(output.join('\n'), /SKIP .*Rename \[blocked by: Create\]/);
   assert.match(output.join('\n'), /1\/1 labelled expectations; 1 blocked;/);
   assert.doesNotMatch(output.join('\n'), /PASS/);
+});
+
+test('accumulates failures until a complete unfiltered successful run', () => {
+  const directory = fs.mkdtempSync(
+    path.join(os.tmpdir(), 'playground-history-test-'),
+  );
+  const filePath = path.join(directory, 'history.json');
+  const playwrightTest = {
+    title: 'board checks',
+    titlePath: () => ['Alpaca on WordPress stable', 'board checks'],
+  };
+  const run = ({ checkIds = [], status, errors = [], completed = 2 }) => {
+    const reporter = new PlaygroundProgressReporter();
+    reporter.isInteractive = false;
+    reporter.writeLine = () => {};
+    reporter.failureHistoryPath = filePath;
+    reporter.failureLogDirectory = directory;
+    reporter.selectedCheckIds = checkIds;
+    reporter.tests = [playwrightTest];
+    reporter.totalChecks = 2;
+    reporter.completedChecks = completed;
+    reporter.results = [{ test: playwrightTest, result: { status, errors } }];
+    return reporter.onEnd({ status });
+  };
+
+  try {
+    run({
+      status: 'failed',
+      errors: [{ message: '- [012345] "First check": First failure' }],
+    });
+    run({
+      status: 'failed',
+      checkIds: ['abcdef'],
+      errors: [{ message: '- [abcdef] "Second check": Second failure' }],
+    });
+    assert.deepEqual(readFailures(filePath), [
+      { id: '012345', label: 'First check' },
+      { id: 'abcdef', label: 'Second check' },
+    ]);
+
+    run({ status: 'passed', checkIds: ['012345'] });
+    run({ status: 'passed', completed: 1 });
+    assert.equal(readFailures(filePath).length, 2);
+
+    run({ status: 'passed' });
+    assert.deepEqual(readFailures(filePath), []);
+    assert.equal(fs.existsSync(filePath), false);
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('surfaces history update errors as a failed run', () => {
+  const directory = fs.mkdtempSync(
+    path.join(os.tmpdir(), 'playground-history-test-'),
+  );
+  const reporter = new PlaygroundProgressReporter();
+  const output = [];
+  reporter.isInteractive = false;
+  reporter.writeLine = (line) => output.push(line);
+  reporter.failureHistoryPath = directory;
+  reporter.selectedCheckIds = [];
+  reporter.tests = [{}];
+  reporter.results = [
+    { test: { title: 'Board' }, result: { status: 'passed' } },
+  ];
+  reporter.totalChecks = 1;
+  reporter.completedChecks = 1;
+
+  try {
+    assert.deepEqual(reporter.onEnd({ status: 'passed' }), {
+      status: 'failed',
+    });
+    assert.match(
+      output.join('\n'),
+      /Could not update Playground failure history/,
+    );
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
 });
