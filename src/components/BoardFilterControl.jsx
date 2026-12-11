@@ -301,6 +301,26 @@ function BoardFilterControl({
     const isOpen = openPopoverType === filterType;
     const listId = `alpaca-filter-control-list-${filterType}`;
 
+    /**
+     * Close the menu from the trigger's position in the tab order.
+     *
+     * @param {KeyboardEvent} event Keyboard event.
+     */
+    const handleMenuDismissKey = (event) => {
+      if (event.key !== 'Escape' && event.key !== 'Tab') {
+        return;
+      }
+
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+
+      // Restore the trigger before the browser tabs out of the portaled menu.
+      triggerRef.current?.focus();
+      setOpenPopoverType('');
+    };
+
     return (
       <div
         className={`alpaca-board-filter-control ${filterType === 'deadline' ? 'alpaca-deadline-filter-control' : ''} ${activeValue ? 'is-active-filter' : ''} ${isOpen ? 'is-open' : ''}`}
@@ -315,7 +335,9 @@ function BoardFilterControl({
               )
             }
             onKeyDown={(event) => {
-              if (!isOpen && ['ArrowDown', 'ArrowUp'].includes(event.key)) {
+              if (isOpen) {
+                handleMenuDismissKey(event);
+              } else if (['ArrowDown', 'ArrowUp'].includes(event.key)) {
                 event.preventDefault();
                 setOpenPopoverType(filterType);
               }
@@ -354,14 +376,13 @@ function BoardFilterControl({
             className="alpaca-filter-control-popover"
             onClose={() => setOpenPopoverType('')}
             onFocusOutside={() => setOpenPopoverType('')}
-            onEscape={() => {
-              setOpenPopoverType('');
-              triggerRef.current?.focus();
-            }}
             focusOnMount={false}
             animate={false}
           >
-            <div className="alpaca-filter-control-popover-content">
+            <div
+              className="alpaca-filter-control-popover-content"
+              onKeyDownCapture={handleMenuDismissKey}
+            >
               {options.length ? (
                 <div
                   id={listId}

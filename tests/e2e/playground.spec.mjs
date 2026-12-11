@@ -476,6 +476,72 @@ for (const target of selectedTargets) {
       [boardReady],
     );
 
+    check(
+      'Deadline menu closes and preserves keyboard focus order',
+      async ({ page }) => {
+        const trigger = page.getByRole('button', {
+          name: 'Due Date',
+          exact: true,
+        });
+        await trigger.focus();
+        await page.keyboard.press('Enter');
+        await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+
+        if ((await trigger.getAttribute('aria-haspopup')) === 'dialog') {
+          await expect(
+            page.getByRole('radio', { name: 'Soon', exact: true }),
+          ).toBeVisible();
+          await page.keyboard.press('Enter');
+          await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+          return;
+        }
+
+        const soon = page.getByRole('option', { name: 'Soon', exact: true });
+        await expect(soon).toBeFocused();
+        await page.keyboard.press('Escape');
+        await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+        await expect(trigger).toBeFocused();
+
+        await page.keyboard.press('ArrowDown');
+        await expect(soon).toBeFocused();
+        await page.keyboard.press('Tab');
+        await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+        await expect(
+          page.getByRole('searchbox', { name: 'Search' }),
+        ).toBeFocused();
+
+        await trigger.focus();
+        await page.keyboard.press('Enter');
+        await expect(soon).toBeFocused();
+        await page.keyboard.press('Shift+Tab');
+        await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+        await expect(
+          page.getByRole('button', { name: 'Assignee', exact: true }),
+        ).toBeFocused();
+
+        await trigger.focus();
+        await page.keyboard.press('Enter');
+        await page.keyboard.press('ArrowDown');
+        const today = page.getByRole('option', { name: 'Today', exact: true });
+        await expect(today).toBeFocused();
+        await page.keyboard.press('Enter');
+        const selected = page.getByRole('button', {
+          name: 'Today',
+          exact: true,
+        });
+        await expect(selected).toBeFocused();
+        await page.keyboard.press('Enter');
+        await expect(today).toHaveAttribute('aria-selected', 'true');
+        await expect(today).toBeFocused();
+        await page.keyboard.press('Tab');
+        const clear = page.getByRole('button', { name: 'Clear filter' });
+        await expect(clear).toBeFocused();
+        await page.keyboard.press('Enter');
+        await expect(trigger).toBeFocused();
+      },
+      [boardReady],
+    );
+
     const boardRest = check(
       'Board REST endpoint returns an array of columns',
       async ({ page, state }) => {
