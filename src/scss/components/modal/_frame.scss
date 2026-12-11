@@ -22,10 +22,18 @@
       }
 
       .components-modal__content {
+        background: $color-white;
+      }
+
+      .alpaca-issue-details {
         background: linear-gradient(
           $color-surface-muted,
           $color-surface-admin 32rem
         );
+        margin-block-start: -$space-2xs;
+        margin-inline: -$space-5xl;
+        padding-block-start: $space-2xs;
+        padding-inline: $space-5xl;
       }
 
       .alpaca-details-grid .components-form-token-field__input-container {
