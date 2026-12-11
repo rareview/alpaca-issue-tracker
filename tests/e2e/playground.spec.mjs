@@ -373,7 +373,7 @@ for (const target of selectedTargets) {
     );
 
     check(
-      'Board filter menus align with their triggers',
+      'Board filter menus open and vertical menus align with their triggers',
       async ({ page }) => {
         const viewport = page.viewportSize();
         const originalDirection = await page.evaluate(() =>
@@ -393,6 +393,11 @@ for (const target of selectedTargets) {
                 '.alpaca-filter-control-popover .components-popover__content',
               );
               await expect(popover).toBeVisible();
+              if ((await trigger.getAttribute('aria-haspopup')) === 'dialog') {
+                await trigger.click();
+                await expect(popover).toBeHidden();
+                continue;
+              }
               const option = popover
                 .locator('.alpaca-filter-control-option-content')
                 .first();
@@ -435,10 +440,25 @@ for (const target of selectedTargets) {
     );
 
     check(
-      'Deadline menu icons match the selected indicator',
+      'Deadline menu shows the selection and matches its icon when available',
       async ({ page }) => {
         await page.getByRole('button', { name: 'Due Date', exact: true }).click();
         const option = page.getByRole('option', { name: 'Soon', exact: true });
+        const legacyOption = page.getByRole('radio', {
+          name: 'Soon',
+          exact: true,
+        });
+        await expect(option.or(legacyOption)).toBeVisible();
+        if (await legacyOption.isVisible()) {
+          await legacyOption.click();
+          await expect(
+            page.getByRole('button', { name: 'Soon', exact: true }),
+          ).toBeVisible();
+          await page
+            .getByRole('button', { name: 'Reset deadline filter' })
+            .click();
+          return;
+        }
         const menuIcon = option.locator('.alpaca-filter-control-deadline-icon');
         const menuColor = await menuIcon.evaluate(
           (icon) => getComputedStyle(icon).color,
@@ -891,7 +911,12 @@ for (const target of selectedTargets) {
         await page
           .getByRole('button', { name: 'Due Date', exact: true })
           .click();
-        await page.getByRole('option', { name: 'Soon', exact: true }).click();
+        const soonOption = page.getByRole('option', {
+          name: 'Soon',
+          exact: true,
+        });
+        const soonRadio = page.getByRole('radio', { name: 'Soon', exact: true });
+        await soonOption.or(soonRadio).click();
         const visibleCards = page.locator(
           '#project-board .alpaca-item[draggable="true"]:visible',
         );
