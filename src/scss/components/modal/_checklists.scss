@@ -43,7 +43,7 @@
     height: $space-xs;
     overflow: hidden;
     border-radius: $radius-pill;
-    background: var(--alpaca-border-muted, $color-surface-neutral);
+    background: var(--alpaca-border-muted, $color-border-control);
   }
 
   .alpaca-subissues-progress-fill {
