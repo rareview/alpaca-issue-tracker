@@ -18,6 +18,12 @@
     justify-content: space-between;
     flex-wrap: wrap;
     gap: $space-sm $space-2xl;
+
+    @media (width <= $breakpoint-admin-bar-mobile) {
+      &.alpaca-details-grid__label {
+        margin-block-end: $space-sm;
+      }
+    }
   }
 
   .alpaca-subissues-progress {
@@ -320,25 +326,10 @@
     mask-image: url('../components/icons/svg/person-plus.svg');
   }
 
-  .alpaca-subissues-checkbox-placeholder {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    box-sizing: border-box;
-    border-radius: $radius-round;
-    border: var(--alpaca-border-width, 1px) solid
-      var(--alpaca-border-muted, $color-border-control);
-    background: var(--alpaca-surface, $color-white);
-  }
-
   .alpaca-subissues-block .components-checkbox-control__input-container,
   .alpaca-subissues-checkbox-placeholder {
     position: relative;
     inset-block-start: -1px;
-  }
-
-  .alpaca-subissues-checkbox-placeholder,
-  .alpaca-subissues-block .components-checkbox-control__input-container {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -346,6 +337,13 @@
     width: $size-control-sm;
     min-width: $size-control-sm;
     height: $size-control-sm;
+  }
+
+  .alpaca-subissues-checkbox-placeholder {
+    border-radius: $radius-round;
+    border: var(--alpaca-border-width, 1px) solid
+      var(--alpaca-border-muted, $color-border-control);
+    background: var(--alpaca-surface, $color-white);
   }
 
   .alpaca-subissues-block .components-checkbox-control__input[type='checkbox'] {
@@ -362,11 +360,6 @@
 
     &:checked + .components-checkbox-control__checked {
       color: var(--alpaca-text-on-accent, #fff);
-      fill: var(--alpaca-text-on-accent, #fff);
-
-      path {
-        fill: var(--alpaca-text-on-accent, #fff);
-      }
     }
 
     &:focus-visible {
