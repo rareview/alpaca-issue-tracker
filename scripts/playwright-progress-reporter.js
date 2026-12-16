@@ -1,8 +1,13 @@
 const fs = require('node:fs');
 const path = require('node:path');
+const {
+  historyPath,
+  recordFailures,
+  clearFailures,
+} = require('./playground-failure-history');
 
 const progressAnnotation = 'playground-progress-total';
-const failureLinePattern = /^- (.*): (.+)$/;
+const failureLinePattern = /^- \[([a-f0-9]{6})\] ("(?:\\.|[^"\\])*"): (.+)$/;
 const noErrorDetails = 'No error details were provided by Playwright.';
 
 function formatDuration(duration) {
@@ -29,6 +34,10 @@ class PlaygroundProgressReporter {
     this.activeState = 'start';
     this.elapsedInterval = null;
     this.failureLogDirectory = path.join(__dirname, '..', 'playground', 'log');
+    this.failureHistoryPath = historyPath;
+    this.selectedCheckIds = JSON.parse(
+      process.env.ALPACA_E2E_CHECK_IDS || '[]',
+    );
     this.runOptions = (process.env.ALPACA_E2E_RUN_OPTIONS || '')
       .split(/\r?\n/)
       .filter(Boolean);
@@ -135,14 +144,18 @@ class PlaygroundProgressReporter {
       ({ result: testResult }) =>
         !['passed', 'skipped'].includes(testResult.status),
     );
+    const failures = failedResults.flatMap(({ test, result: testResult }) =>
+      this.getFailures(test, testResult),
+    );
     if (failedResults.length > 0) {
-      const failures = failedResults.flatMap(({ test, result: testResult }) =>
-        this.getFailures(test, testResult),
-      );
-
       this.writeLine('');
       this.writeLine('Failed checks:');
       this.writeFailureTable(failures);
+      if (failures.some(({ id }) => id)) {
+        this.writeLine(
+          'Rerun checks with: npm run playground:test <ID> [ID ...]',
+        );
+      }
     }
 
     if (this.runErrors.length > 0) {
@@ -155,6 +168,35 @@ class PlaygroundProgressReporter {
       }
     }
 
+    let historyError = false;
+    try {
+      const failedChecks = failures
+        .filter(({ id }) => id)
+        .map(({ id, check }) => ({ id, label: check }));
+      if (failedChecks.length > 0) {
+        recordFailures(failedChecks, this.failureHistoryPath);
+      } else if (
+        result.status === 'passed' &&
+        this.selectedCheckIds.length === 0 &&
+        this.runErrors.length === 0 &&
+        this.tests.length > 0 &&
+        this.results.length === this.tests.length &&
+        this.results.every(
+          ({ result: testResult }) => testResult.status === 'passed',
+        ) &&
+        this.totalChecks > 0 &&
+        this.completedChecks === this.totalChecks &&
+        this.blockedChecks === 0
+      ) {
+        clearFailures(this.failureHistoryPath);
+      }
+    } catch (error) {
+      this.writeLine(
+        `Could not update Playground failure history: ${error.message}`,
+      );
+      historyError = true;
+    }
+
     if (failedResults.length > 0 || this.runErrors.length > 0) {
       const reportPath = this.writeFailureReport(result, failedResults);
       this.writeLine(
@@ -163,11 +205,14 @@ class PlaygroundProgressReporter {
           reportPath,
         )}`,
       );
-      return;
+      return historyError ? { status: 'failed' } : undefined;
     }
 
     for (const { test, result: testResult } of this.results) {
       this.writeLine(`  ${test.title}: ${testResult.status}`);
+    }
+    if (historyError) {
+      return { status: 'failed' };
     }
   }
 
@@ -189,8 +234,9 @@ class PlaygroundProgressReporter {
         .filter(Boolean)
         .map((match) => ({
           target,
-          check: match[1],
-          reason: match[2],
+          id: match[1],
+          check: JSON.parse(match[2]),
+          reason: match[3],
         }));
     });
 
@@ -221,6 +267,7 @@ class PlaygroundProgressReporter {
   writeFailureTable(failures) {
     const columns = [
       { title: 'WordPress', width: 12, key: 'target' },
+      { title: 'ID', width: 6, key: 'id' },
       { title: 'Check', width: 42, key: 'check' },
       { title: 'Failure', width: 56, key: 'reason' },
     ];

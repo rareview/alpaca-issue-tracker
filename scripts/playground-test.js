@@ -5,6 +5,8 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { stdin, stdout, stderr } = require('node:process');
+const { styleText } = require('node:util');
+const { readFailures } = require('./playground-failure-history');
 const { resolveWordPressTargets } = require('./playground-wordpress-targets');
 
 const rootDir = path.resolve(__dirname, '..');
@@ -86,6 +88,55 @@ async function choose(name, message, choices, defaultValue) {
     options: choices,
     initialValue: defaultValue,
   });
+}
+
+/**
+ * Select all checks or checks from the user's failure history.
+ *
+ * @param {Object}                             prompts  Clack prompt API.
+ * @param {Array<{id: string, label: string}>} failures Recorded failures.
+ * @return {Promise<{checkIds: string[], plan: string}|symbol>} Selected checks or cancellation marker.
+ */
+async function chooseFailedChecks(prompts, failures) {
+  if (failures.length === 0) {
+    prompts.log.info('No recent test failures recorded.');
+    return { checkIds: [], plan: 'All tests' };
+  }
+
+  const selection = await prompts.select({
+    message: 'Which checks should run?',
+    options: [
+      { value: 'all', label: 'All tests', hint: 'Default' },
+      { value: 'recent', label: 'Recent failures' },
+      ...failures.map(({ id, label }) => ({
+        value: id,
+        label: `${id} - ${label}`,
+      })),
+    ],
+    initialValue: 'all',
+  });
+  if (prompts.isCancel(selection)) {
+    return selection;
+  }
+  if (selection === 'recent') {
+    return {
+      checkIds: failures.map(({ id }) => id),
+      plan: `Recent failures (including prerequisites)\n${failures
+        .map(({ id, label }) => `  ${id} - ${label}`)
+        .join('\n')}`,
+    };
+  }
+  if (selection === 'all') {
+    return { checkIds: [], plan: 'All tests' };
+  }
+  const failure = failures.find(({ id }) => id === selection);
+  if (!failure) {
+    throw new Error(`Unknown Playground failure selection: ${selection}`);
+  }
+  return {
+    checkIds: [failure.id],
+    plan: `${failure.id} - ${failure.label} (including prerequisites)`,
+  };
 }
 
 /**
@@ -358,6 +409,7 @@ function getPluginVersion(pluginPath) {
  * @param {string[]} extensionModules Paths to extra check modules.
  * @param {string}   browserMode      Browser visibility mode.
  * @param {string[]} runOptions       Selected run options for failure reports.
+ * @param {string[]} checkIds         Selected check identifiers.
  * @return {Promise<void>}
  */
 async function runPlaywright(
@@ -367,6 +419,7 @@ async function runPlaywright(
   extensionModules,
   browserMode,
   runOptions,
+  checkIds,
 ) {
   const executable = process.platform === 'win32' ? 'npx.cmd' : 'npx';
   const args = ['playwright', 'test'];
@@ -385,6 +438,7 @@ async function runPlaywright(
       ALPACA_E2E_WORDPRESS_TARGETS: wordpressTargets.join(','),
       ALPACA_E2E_EXTENSION_MODULES: JSON.stringify(extensionModules),
       ALPACA_E2E_RUN_OPTIONS: runOptions.join('\n'),
+      ALPACA_E2E_CHECK_IDS: JSON.stringify(checkIds),
     },
   });
 }
@@ -397,7 +451,7 @@ async function runPlaywright(
 async function main() {
   if (process.argv.includes('--help')) {
     stdout.write(
-      'Usage: npm run playground:test [-- --source=release|current|github --branch=<name> --wp=both|beta|stable --browser=headless|headed --extension=<module.mjs> ...]\n',
+      'Usage: npm run playground:test [--] [check-id ...] [--source=release|current|github --branch=<name> --wp=both|beta|stable --browser=headless|headed --extension=<module.mjs> ...]\n',
     );
     return;
   }
@@ -412,6 +466,28 @@ async function main() {
   let githubCheckoutDirectory;
 
   try {
+    let checkIds = process.argv
+      .slice(2)
+      .filter((value) => !value.startsWith('--'));
+    if (checkIds.some((id) => !/^[a-f0-9]{6}$/.test(id))) {
+      throw new Error(
+        'Provide 6-character check IDs from the failure table, separated by spaces.',
+      );
+    }
+    let checkPlan = 'All tests';
+    if (checkIds.length > 0) {
+      checkPlan = `Selected IDs: ${checkIds.join(', ')} (including prerequisites)`;
+    }
+    if (interactive && checkIds.length === 0) {
+      const failures = readFailures();
+      const selection = await chooseFailedChecks(promptApi, failures);
+      if (promptApi.isCancel(selection)) {
+        promptApi.cancel('Test cancelled.');
+        return;
+      }
+      checkIds = selection.checkIds;
+      checkPlan = selection.plan;
+    }
     const extensionModules = getOptions('extension').map((modulePath) => {
       if (!modulePath) {
         throw new Error('The --extension option requires a module path.');
@@ -517,6 +593,7 @@ async function main() {
       `Plugin: ${sourceLabel}`,
       `WordPress: ${wordpressLabel}`,
       `Browser: ${browserMode === 'headed' ? 'visible' : 'headless'}`,
+      `Tests: ${checkPlan}`,
       ...targetNotes,
     ];
     if (extensionModules.length > 0) {
@@ -637,11 +714,13 @@ async function main() {
         `Alpaca: ${sourceLabel} (version ${pluginVersion})`,
         `WordPress: ${wordpressLabel}`,
         `Browser: ${browserMode === 'headed' ? 'visible' : 'headless'}`,
+        `Tests: ${checkPlan}`,
         ...targetNotes,
         ...extensionModules.map(
           (modulePath) => `Extension checks: ${path.basename(modulePath)}`,
         ),
       ],
+      checkIds,
     );
 
     if (interactive) {
@@ -659,11 +738,18 @@ async function main() {
   }
 }
 
-main().catch((error) => {
-  if (promptApi && stdin.isTTY && stderr.isTTY) {
-    promptApi.log.error(`Playground tests failed: ${error.message}`);
-  } else {
-    stderr.write(`Playground tests failed: ${error.message}\n`);
-  }
-  process.exitCode = 1;
-});
+if (require.main === module) {
+  main().catch((error) => {
+    if (promptApi && stdin.isTTY && stderr.isTTY) {
+      promptApi.log.error(
+        styleText(['red', 'bold'], `Playground tests failed: ${error.message}`),
+        { output: stderr },
+      );
+    } else {
+      stderr.write(`Playground tests failed: ${error.message}\n`);
+    }
+    process.exitCode = 1;
+  });
+}
+
+module.exports = { chooseFailedChecks };
