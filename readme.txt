@@ -4,7 +4,7 @@ Tags: issue tracker, project management, kanban, agentic development
 Requires at least: 6.9
 Tested up to: 7.2
 Requires PHP: 8.0
-Stable tag: 2.0.1
+Stable tag: 2.0.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -125,6 +125,10 @@ Alpaca Issue Tracker includes runtime copies or bundled output from the followin
 Alpaca Issue Tracker uses user images throughout its interface, for extra humanity. We recommend **Simple Local Avatars** as a reliable solution for processing and hosting photos of your users without using an external service.
 
 == Changelog ==
+
+= 2.0.2 =
+* Redesigned the Label, Assignee, and Due Date filters on the Project Board with vertical dropdown menus and keyboard navigation.
+* Fixed distorted checkmarks in issue checklists and improved checklist spacing on mobile.
 
 = 2.0.1 =
 * Redesigned issue checklists with visible progress and more reliable item creation.
